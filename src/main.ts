@@ -699,7 +699,7 @@ async function saveDoc() {
   try {
     if (w.showSaveFilePicker) {
       if (!fileHandle) {
-        fileHandle = await w.showSaveFilePicker({ suggestedName: '도면.mycad', types: [{ description: 'MyCAD 도면', accept: { 'application/json': ['.mycad'] } }] });
+        fileHandle = await w.showSaveFilePicker({ suggestedName: '도면.mycad', types: [{ description: 'AngelCAD 도면', accept: { 'application/json': ['.mycad'] } }] });
       }
       const ws = await fileHandle.createWritable();
       await ws.write(text);
@@ -1064,7 +1064,7 @@ document.addEventListener('click', (ev) => {
     case 'open': {
       const w = window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> };
       if (w.showOpenFilePicker) {
-        w.showOpenFilePicker({ types: [{ description: 'MyCAD 도면', accept: { 'application/json': ['.mycad', '.json'] } }] })
+        w.showOpenFilePicker({ types: [{ description: 'AngelCAD 도면', accept: { 'application/json': ['.mycad', '.json'] } }] })
           .then(async ([h]) => openText(await (await h.getFile()).text(), h))
           .catch(() => undefined);
       } else $<HTMLInputElement>('#fileInput').click();

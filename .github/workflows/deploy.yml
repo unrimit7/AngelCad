@@ -1,4 +1,4 @@
-name: Deploy MyCAD to GitHub Pages
+name: Deploy AngelCAD to GitHub Pages
 
 on:
   push:

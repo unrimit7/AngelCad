@@ -1,4 +1,4 @@
-// MyCAD 문서 모델. 좌표 단위는 mm, y축은 위쪽이 + (CAD 관례)
+// AngelCAD 문서 모델. 좌표 단위는 mm, y축은 위쪽이 + (CAD 관례)
 
 export interface Pt {
   x: number;
@@ -101,7 +101,7 @@ export function cloneEntity<T extends Entity>(e: T): T {
 export function parseDoc(text: string): CadDoc {
   const raw = JSON.parse(text);
   if (!raw || raw.format !== 'mycad' || !Array.isArray(raw.entities)) {
-    throw new Error('MyCAD 파일 형식이 아닙니다.');
+    throw new Error('AngelCAD 파일 형식이 아닙니다.');
   }
   const base = newDoc();
   return {

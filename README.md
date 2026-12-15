@@ -1,4 +1,4 @@
-# MyCAD
+# AngelCAD
 
 브라우저에서 쓰는 가벼운 2D/3D CAD (PWA). 2D 화면은 의존성 없이 Canvas 로 그리고, 3D(three.js)는 3D 화면을 열 때만 불러온다.
 

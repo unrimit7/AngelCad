@@ -9,8 +9,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg'],
       manifest: {
-        name: 'MyCAD',
-        short_name: 'MyCAD',
+        name: 'AngelCAD',
+        short_name: 'AngelCAD',
         description: '가벼운 2D/3D CAD',
         theme_color: '#1e2229',
         background_color: '#1e2229',
