@@ -32,7 +32,7 @@ let snap: SnapPt | null = null;
 let shiftDown = false;
 let boxStart: { s: Pt; w: Pt } | null = null;
 let panning: { sx: number; sy: number; cx: number; cy: number } | null = null;
-let spaceDown = false;
+let lastTool: Tool | null = null; // Enter/Space 로 다시 실행할 마지막 명령
 const undoStack: string[] = [];
 const redoStack: string[] = [];
 let fileHandle: FileSystemFileHandle | null = null;
@@ -118,6 +118,7 @@ function setTool(t: Tool) {
     t = 'select';
   }
   tool = t;
+  if (t !== 'select') lastTool = t;
   pts = [];
   pickedCircle = null;
   boxStart = null;
@@ -246,14 +247,14 @@ function finishPolyline(closed: boolean) {
   draw();
 }
 
-/** Enter / 오른쪽 클릭: 현재 명령 끝내기 */
-function finishCommand() {
-  if (tool === 'polyline') return finishPolyline(false);
-  if (tool === 'copy') return setTool('select');
-  pts = [];
-  pickedCircle = null;
-  updatePrompt();
-  draw();
+/** Enter / Space / 오른쪽 클릭: 현재 명령 끝내기 (AutoCAD 처럼). 명령이 없으면 repeat 일 때 마지막 명령 다시 실행 */
+function finishCommand(repeat = true) {
+  if (tool === 'select') {
+    if (repeat && lastTool) setTool(lastTool);
+    return;
+  }
+  if (tool === 'polyline') finishPolyline(false);
+  setTool('select');
 }
 
 function cancel() {
@@ -574,8 +575,9 @@ function renderProps() {
       <div class="muted">
         도형 ${doc.entities.length}개<br/><br/>
         <b>사용법</b><br/>
-        · 휠: 확대/축소, 가운데 버튼·Space+드래그: 화면 이동<br/>
-        · 오른쪽 클릭/Enter: 명령 끝내기, Esc: 취소<br/>
+        · 휠: 확대/축소, 가운데 버튼 드래그: 화면 이동<br/>
+        · Enter/Space: 입력 확정, 명령 끝내기, 명령이 없으면 마지막 명령 다시 실행<br/>
+        · 오른쪽 클릭: 명령 끝내기, Esc: 취소<br/>
         · 그리면서 숫자를 치면 길이로 입력돼요 (예: <kbd>100</kbd> Enter)<br/>
         · <kbd>@50,20</kbd> 상대좌표, <kbd>100&lt;30</kbd> 길이&lt;각도<br/>
         · Shift: 수평/수직 고정<br/><br/>
@@ -850,13 +852,13 @@ canvas.addEventListener('pointerdown', (ev) => {
       return;
     }
   }
-  if (ev.button === 1 || (ev.button === 0 && spaceDown)) {
+  if (ev.button === 1) {
     panning = { sx: s.x, sy: s.y, cx: view.cx, cy: view.cy };
     ev.preventDefault();
     return;
   }
   if (ev.button === 2) {
-    finishCommand();
+    finishCommand(false);
     return;
   }
   if (ev.button !== 0) return;
@@ -977,18 +979,17 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
   if (inOther) return;
+  // Space 는 Enter 와 같음 (글자 내용 입력 중에만 띄어쓰기)
+  const textEntry = tool === 'text' && pts.length === 1;
+  const isEnter = ev.key === 'Enter' || (ev.key === ' ' && !textEntry);
+  if (ev.key === ' ' && ev.repeat && !textEntry) { ev.preventDefault(); return; }
   if (inCmd) {
-    if (ev.key === 'Enter') { ev.preventDefault(); submitCmd(); }
+    if (isEnter) { ev.preventDefault(); submitCmd(); }
     else if (ev.key === 'Escape') { cmd.value = ''; cmd.blur(); cancel(); }
     return;
   }
-  if (ev.key === ' ' ) {
-    if (!spaceDown) spaceDown = true;
-    ev.preventDefault();
-    return;
-  }
   if (ev.key === 'Escape') return cancel();
-  if (ev.key === 'Enter') return finishCommand();
+  if (isEnter) { ev.preventDefault(); return finishCommand(); }
   if (ev.key === 'Delete' || ev.key === 'Backspace') return deleteSelection();
   // 숫자·좌표 문자는 명령줄로
   if (/^[\d@.,<\-]$/.test(ev.key)) {
@@ -1007,7 +1008,6 @@ window.addEventListener('keyup', (ev) => {
     if (mouseScreen) updateCursor(mouseScreen);
     draw();
   }
-  if (ev.key === ' ') spaceDown = false;
 });
 
 document.addEventListener('click', (ev) => {

@@ -91,9 +91,32 @@ try {
     const d = await dl;
     console.log('내보내기', act, d.suggestedFilename());
   }
+  // Space = Enter: 좌표 확정, 명령 끝내기, 마지막 명령 반복
+  await page.click('[data-view="2d"]').catch(() => {});
+  await cv.click();
+  await page.keyboard.press('Escape');
+  const prompt = () => page.locator('#prompt').textContent();
+  await page.keyboard.press('l');
+  await page.keyboard.type('0,-40 @30,0 ');
+  if ((await count()) !== 6) fail('Space 좌표 확정 ' + (await count()));
+  await page.keyboard.press(' ');
+  if (!(await prompt()).startsWith('선택')) fail('Space 명령 끝내기: ' + (await prompt()));
+  await page.keyboard.press(' ');
+  if (!(await prompt()).startsWith('선')) fail('Space 명령 반복: ' + (await prompt()));
+  await page.keyboard.press('Escape');
+  // 글자 내용에서는 Space 가 띄어쓰기
+  await page.click('[data-act="fit"]');
+  await page.keyboard.press('t');
+  await click(40, 20);
+  await page.keyboard.type('A B');
+  await page.keyboard.press('Enter');
+  const tx = await page.evaluate(() => window.__mycad.doc.entities.at(-1));
+  if (tx.type !== 'text' || tx.text !== 'A B') fail('글자 띄어쓰기 ' + JSON.stringify(tx));
+  await page.keyboard.press('Escape');
+
   // 새로고침 후 자동 저장 복원
   await page.reload();
-  if ((await count()) !== 5) fail('자동 저장 복원 실패');
+  if ((await count()) !== 7) fail('자동 저장 복원 실패');
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {
