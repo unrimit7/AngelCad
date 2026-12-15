@@ -92,3 +92,33 @@ describe('파일', () => {
     expect(s.trim().endsWith('EOF')).toBe(true);
   });
 });
+
+import { nearestSnap, orthoSnap } from '../src/geom';
+describe('Ctrl 맞춤', () => {
+  const ents: Entity[] = [
+    { id: 'l', type: 'line', a: { x: 0, y: 0 }, b: { x: 100, y: 100 } },
+    { id: 'c', type: 'circle', c: { x: 200, y: 0 }, r: 20 },
+  ];
+  it('Ctrl: 선 위 가장 가까운 점', () => {
+    const s = nearestSnap(ents, { x: 50, y: 52 }, 5)!;
+    expect(s.kind).toBe('near');
+    expect(s.p.x).toBeCloseTo(51);
+    expect(s.p.y).toBeCloseTo(51);
+  });
+  it('Ctrl: 원 위 가장 가까운 점', () => {
+    const s = nearestSnap(ents, { x: 223, y: 0 }, 5)!;
+    expect(s.p.x).toBeCloseTo(220);
+  });
+  it('멀면 없음', () => expect(nearestSnap(ents, { x: 50, y: 80 }, 5)).toBeNull());
+  it('Ctrl+Shift: 수평으로 가다 대각선과 만나는 점', () => {
+    const s = orthoSnap(ents, { x: 100, y: 30 }, { x: 32, y: 31 }, 5)!;
+    expect(s.kind).toBe('ortho');
+    expect(s.p.x).toBeCloseTo(30);
+    expect(s.p.y).toBeCloseTo(30);
+  });
+  it('Ctrl+Shift: 수직으로 가다 원과 만나는 점 (커서에 가까운 쪽)', () => {
+    const s = orthoSnap(ents, { x: 200, y: 100 }, { x: 201, y: 21 }, 5)!;
+    expect(s.p.x).toBeCloseTo(200);
+    expect(s.p.y).toBeCloseTo(20);
+  });
+});

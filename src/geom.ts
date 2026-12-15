@@ -1,7 +1,7 @@
 import type { CadDoc, DimEnt, DimStyle, Entity, Pt, RadDimEnt } from './model';
 
 import { add, dist, dot, len, mid, mul, norm, perp, polar, sub } from './vec';
-import { curveEnd, curvePoint, curveStart, curvesOf, intersectPoints, isLoop, tessellate, type Curve } from './curve';
+import { curveEnd, curveParam, curvePoint, curveStart, curvesOf, intersectParams, intersectPoints, isLoop, tessellate, type Curve } from './curve';
 export * from './vec';
 
 export function distToSeg(p: Pt, a: Pt, b: Pt): number {
@@ -269,7 +269,7 @@ export function boxSelect(e: Entity, box: BBox, window: boolean, st: DimStyle): 
 
 // ---------- 객체 스냅 ----------
 
-export type SnapKind = 'end' | 'mid' | 'center' | 'quad' | 'int' | 'grid';
+export type SnapKind = 'end' | 'mid' | 'center' | 'quad' | 'int' | 'grid' | 'near' | 'ortho';
 export interface SnapPt {
   p: Pt;
   kind: SnapKind;
@@ -376,4 +376,45 @@ export function ortho(last: Pt, p: Pt): Pt {
 
 export function snapToGrid(p: Pt, step: number): Pt {
   return { x: Math.round(p.x / step) * step, y: Math.round(p.y / step) * step };
+}
+
+// ---------- Ctrl 맞춤 ----------
+
+/** 커서 가까이(tol 안)에 있는 도형 조각들 (치수, 글자 제외) */
+function curvesNear(ents: Entity[], p: Pt, tol: number): Curve[] {
+  const out: Curve[] = [];
+  for (const e of ents) {
+    if (e.type === 'dim' || e.type === 'rdim' || e.type === 'text') continue;
+    for (const c of curvesOf(e)) if (dist(p, curvePoint(c, curveParam(c, p))) <= tol) out.push(c);
+  }
+  return out;
+}
+
+/** Ctrl: 커서 근처 도형 위에서 가장 가까운 점 */
+export function nearestSnap(ents: Entity[], p: Pt, tol: number): SnapPt | null {
+  let best: SnapPt | null = null;
+  for (const c of curvesNear(ents, p, tol)) {
+    const q = curvePoint(c, curveParam(c, p));
+    if (!best || dist(q, p) < dist(best.p, p)) best = { p: q, kind: 'near' };
+  }
+  return best;
+}
+
+/** Ctrl+Shift: 직전 점에서 수평 또는 수직으로 가다가 커서 근처 도형과 만나는 점 (커서에 가장 가까운 것) */
+export function orthoSnap(ents: Entity[], last: Pt, p: Pt, tol: number): SnapPt | null {
+  let best: SnapPt | null = null;
+  const rays: Curve[] = [
+    { k: 'seg', a: last, b: { x: last.x + 1, y: last.y } },
+    { k: 'seg', a: last, b: { x: last.x, y: last.y + 1 } },
+  ];
+  for (const c of curvesNear(ents, p, tol)) {
+    for (const ray of rays) {
+      for (const t of intersectParams(ray, c, true)) {
+        const q = curvePoint(ray, t);
+        if (dist(q, last) < 1e-9) continue;
+        if (!best || dist(q, p) < dist(best.p, p)) best = { p: q, kind: 'ortho' };
+      }
+    }
+  }
+  return best;
 }

@@ -1,7 +1,7 @@
 import './style.css';
 import { cloneEntity, isClosedShape, newDoc, newId, parseDoc, type CadDoc, type Entity, type Pt } from './model';
 import {
-  boxSelect, dist, docBBox, entityPrims, findSnap, fmt, hitTest, mid, ortho, parseCoord,
+  boxSelect, dist, docBBox, entityPrims, findSnap, nearestSnap, orthoSnap, fmt, hitTest, mid, ortho, parseCoord,
   snapToGrid, sub, translateEntity, type BBox, type Prim, type SnapPt,
 } from './geom';
 import {
@@ -58,6 +58,7 @@ let rawCursor: Pt = { x: 0, y: 0 };
 let mouseScreen: Pt | null = null;
 let snap: SnapPt | null = null;
 let shiftDown = false;
+let ctrlDown = false; // Ctrl: 객체 위 가까운 점, Ctrl+Shift: 수평/수직으로 객체와 만나는 점
 let boxStart: { s: Pt; w: Pt } | null = null;
 let panning: { sx: number; sy: number; cx: number; cy: number } | null = null;
 let lastTool: Tool | null = null; // Enter/Space 로 다시 실행할 마지막 명령
@@ -568,7 +569,18 @@ function updateCursor(screen: Pt) {
   rawCursor = toWorld(screen);
   let p = rawCursor;
   snap = null;
-  if (toggles.osnap && tool !== 'select' && !objPickMode()) {
+  const last = pts[pts.length - 1];
+  const pointInput = tool !== 'select' && !objPickMode();
+  if (ctrlDown && pointInput) {
+    // Ctrl 맞춤은 다른 스냅보다 우선
+    const tol = 15 / view.scale;
+    const s = shiftDown && last ? orthoSnap(doc.entities, last, rawCursor, tol) : nearestSnap(doc.entities, rawCursor, tol);
+    if (s) {
+      snap = s;
+      p = s.p;
+    }
+  }
+  if (!snap && toggles.osnap && pointInput) {
     const s = findSnap(doc.entities, rawCursor, 10 / view.scale);
     if (s) {
       snap = s;
@@ -576,7 +588,6 @@ function updateCursor(screen: Pt) {
     }
   }
   if (!snap && toggles.gridSnap) p = snapToGrid(p, gridStep());
-  const last = pts[pts.length - 1];
   if (!snap && last && (toggles.ortho || shiftDown) && ['line', 'polyline', 'move', 'copy', 'rotate', 'mirror'].includes(tool)) p = ortho(last, p);
   cursor = p;
   $('#coords').textContent = `${fmt(p.x, 2)}, ${fmt(p.y, 2)}`;
@@ -773,7 +784,22 @@ function draw() {
       ctx.lineTo(s.x - r, s.y + r);
       ctx.closePath();
     } else if (snap.kind === 'center') ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
-    else if (snap.kind === 'quad') {
+    else if (snap.kind === 'near') {
+      // 모래시계 (AutoCAD 근처점 표시)
+      ctx.moveTo(s.x - r, s.y - r);
+      ctx.lineTo(s.x + r, s.y - r);
+      ctx.lineTo(s.x - r, s.y + r);
+      ctx.lineTo(s.x + r, s.y + r);
+      ctx.closePath();
+    } else if (snap.kind === 'ortho') {
+      // 직각 표시
+      ctx.moveTo(s.x - r, s.y - r);
+      ctx.lineTo(s.x - r, s.y + r);
+      ctx.lineTo(s.x + r, s.y + r);
+      ctx.moveTo(s.x - r, s.y);
+      ctx.lineTo(s.x, s.y);
+      ctx.lineTo(s.x, s.y + r);
+    } else if (snap.kind === 'quad') {
       ctx.moveTo(s.x, s.y - r);
       ctx.lineTo(s.x + r, s.y);
       ctx.lineTo(s.x, s.y + r);
@@ -863,7 +889,9 @@ function renderProps() {
         · 오른쪽 클릭: 명령 끝내기, Esc: 취소<br/>
         · 그리면서 숫자를 치면 길이로 입력돼요 (예: <kbd>100</kbd> Enter)<br/>
         · <kbd>@50,20</kbd> 상대좌표, <kbd>100&lt;30</kbd> 길이&lt;각도<br/>
-        · Shift: 수평/수직 고정<br/><br/>
+        · Shift: 수평/수직 고정<br/>
+        · Ctrl: 마우스 근처 선/원/호 위의 가장 가까운 점에 맞춤<br/>
+        · Ctrl+Shift: 수평/수직으로 가다가 마우스 근처 객체와 만나는 점에 맞춤<br/><br/>
         <b>3D</b><br/>
         · 사각형/원/닫힌 연속선을 선택하고 <b>높이</b>를 입력하면 돌출돼요. 위의 <b>2D+3D</b>나 <b>3D</b>로 확인하세요.<br/><br/>
         <b>단축키</b><br/>
@@ -1193,6 +1221,9 @@ canvas.addEventListener('pointerdown', (ev) => {
 
 canvas.addEventListener('pointermove', (ev) => {
   const s = screenPt(ev);
+  // 다른 창에 다녀오면 keyup 을 놓칠 수 있어 마우스 이벤트의 실제 상태로 맞춤
+  shiftDown = ev.shiftKey;
+  ctrlDown = ev.ctrlKey;
   if (ev.pointerType === 'touch' && touches.has(ev.pointerId)) {
     touches.set(ev.pointerId, s);
     if (pinch && touches.size === 2) {
@@ -1286,8 +1317,9 @@ window.addEventListener('keydown', (ev) => {
   const t = ev.target as HTMLElement;
   const inCmd = t === cmd;
   const inOther = !inCmd && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
-  if (ev.key === 'Shift') {
-    shiftDown = true;
+  if (ev.key === 'Shift' || ev.key === 'Control') {
+    if (ev.key === 'Shift') shiftDown = true;
+    else ctrlDown = true;
     if (mouseScreen) updateCursor(mouseScreen);
     draw();
   }
@@ -1326,8 +1358,9 @@ window.addEventListener('keydown', (ev) => {
   }
 });
 window.addEventListener('keyup', (ev) => {
-  if (ev.key === 'Shift') {
-    shiftDown = false;
+  if (ev.key === 'Shift' || ev.key === 'Control') {
+    if (ev.key === 'Shift') shiftDown = false;
+    else ctrlDown = false;
     if (mouseScreen) updateCursor(mouseScreen);
     draw();
   }

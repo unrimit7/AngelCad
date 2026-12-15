@@ -188,6 +188,29 @@ try {
   await type('z');
   await page.screenshot({ path: 'scripts/shot-edit.png' });
 
+  // ---- Ctrl 맞춤 ----
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await cv.click();
+  await type('l'); await type('0,0'); await type('100,100'); await page.keyboard.press('Escape');
+  await type('z');
+  // Ctrl+Shift: (100,30) 에서 수평으로 가다 대각선과 만나는 (30,30)
+  await type('l'); await type('100,30');
+  await page.keyboard.down('Control'); await page.keyboard.down('Shift');
+  await click(31, 32);
+  await page.keyboard.up('Shift'); await page.keyboard.up('Control');
+  await page.keyboard.press('Escape');
+  const lo = await last();
+  if (Math.abs(lo.b.x - 30) > 1e-6 || Math.abs(lo.b.y - 30) > 1e-6) fail('Ctrl+Shift 맞춤 ' + JSON.stringify(lo));
+  // Ctrl: 대각선 위 가장 가까운 점
+  await type('l'); await type('0,60');
+  await page.keyboard.down('Control');
+  await click(70, 71);
+  await page.keyboard.up('Control');
+  await page.keyboard.press('Escape');
+  const ln = await last();
+  if (Math.abs(ln.b.x - ln.b.y) > 1e-6 || Math.abs(ln.b.x - 70.5) > 0.5) fail('Ctrl 맞춤 ' + JSON.stringify(ln));
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {
