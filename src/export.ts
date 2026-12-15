@@ -1,4 +1,4 @@
-import type { CadDoc } from './model';
+import { effStyle, isVisible, layerOf, LINETYPES, nearestAci, paperColor, type CadDoc, type Entity } from './model';
 import { docBBox, entityPrims, type Prim } from './geom';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -15,7 +15,13 @@ export function toSVG(doc: CadDoc): string {
   const Y = (y: number) => n(bb.maxY + m - y);
   const parts: string[] = [];
   for (const e of doc.entities) {
+    if (!isVisible(doc, e)) continue;
+    const st = effStyle(doc, e);
+    const col = paperColor(st.color);
+    const dash = LINETYPES[st.linetype].dash.map((v) => n(v * doc.ltScale)).join(' ');
+    parts.push(`<g stroke="${col}" color="${col}"${dash ? ` stroke-dasharray="${dash}"` : ''}>`);
     for (const p of entityPrims(e, doc.dimStyle)) parts.push(primSVG(p, X, Y));
+    parts.push('</g>');
   }
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
@@ -37,12 +43,12 @@ function primSVG(p: Prim, X: (v: number) => string, Y: (v: number) => string): s
     case 'poly': {
       const pts = p.pts.map((q) => `${X(q.x)},${Y(q.y)}`).join(' ');
       const tag = p.closed ? 'polygon' : 'polyline';
-      return `<${tag} points="${pts}"${p.fill ? ' fill="black"' : ''}/>`;
+      return `<${tag} points="${pts}" fill="${p.fill ? 'currentColor' : 'none'}"/>`;
     }
     case 'text': {
       const deg = n((-p.angle * 180) / Math.PI);
       const anchor = p.align === 'center' ? 'middle' : 'start';
-      return `<text x="${X(p.p.x)}" y="${Y(p.p.y)}" font-size="${n(p.size)}" text-anchor="${anchor}" fill="black" stroke="none" transform="rotate(${deg} ${X(p.p.x)} ${Y(p.p.y)})">${esc(p.text)}</text>`;
+      return `<text x="${X(p.p.x)}" y="${Y(p.p.y)}" font-size="${n(p.size)}" text-anchor="${anchor}" fill="currentColor" stroke="none" transform="rotate(${deg} ${X(p.p.x)} ${Y(p.p.y)})">${esc(p.text)}</text>`;
     }
   }
 }
@@ -57,6 +63,8 @@ function dxfText(s: string): string {
   return out;
 }
 
+const isAnno = (e: Entity) => e.type === 'dim' || e.type === 'rdim' || e.type === 'text';
+
 /** DXF (R12 ASCII) 내보내기. 치수는 선/글자로 분해해서 저장 */
 export function toDXF(doc: CadDoc): string {
   const L: (string | number)[] = [];
@@ -67,16 +75,52 @@ export function toDXF(doc: CadDoc): string {
   g(1, 'AC1009');
   g(9, '$INSUNITS');
   g(70, 4);
+  g(9, '$LTSCALE');
+  g(40, doc.ltScale);
+  g(0, 'ENDSEC');
+  // 선 종류와 레이어 표
+  g(0, 'SECTION');
+  g(2, 'TABLES');
+  g(0, 'TABLE');
+  g(2, 'LTYPE');
+  g(70, Object.keys(LINETYPES).length);
+  for (const lt of Object.values(LINETYPES)) {
+    g(0, 'LTYPE');
+    g(2, lt.dxf);
+    g(70, 0);
+    g(3, lt.dxf);
+    g(72, 65);
+    g(73, lt.dash.length);
+    g(40, lt.dash.reduce((a, b) => a + b, 0));
+    lt.dash.forEach((v, i) => g(49, i % 2 ? -v : v));
+  }
+  g(0, 'ENDTAB');
+  g(0, 'TABLE');
+  g(2, 'LAYER');
+  g(70, doc.layers.length);
+  for (const l of doc.layers) {
+    g(0, 'LAYER');
+    g(2, dxfText(l.name));
+    g(70, 0);
+    g(62, nearestAci(l.color) * (l.visible ? 1 : -1)); // 음수: 꺼진 레이어
+    g(6, LINETYPES[l.linetype].dxf);
+  }
+  g(0, 'ENDTAB');
   g(0, 'ENDSEC');
   g(0, 'SECTION');
   g(2, 'ENTITIES');
   for (const e of doc.entities) {
-    const layer = e.type === 'dim' || e.type === 'rdim' ? 'DIM' : 'ZERO';
-    const lay = layer === 'ZERO' ? '0' : layer;
+    const lay = dxfText(layerOf(doc, e).name);
+    /** 도형 시작: 종류, 레이어, (레이어와 다르면) 색과 선 종류 */
+    const start = (type: string) => {
+      g(0, type);
+      g(8, lay);
+      if (e.color) g(62, nearestAci(e.color));
+      if (e.linetype && !isAnno(e)) g(6, LINETYPES[e.linetype].dxf);
+    };
     // 호와 볼록값이 있는 연속선은 DXF 의 ARC / 볼록값(42) 으로 그대로 저장
     if (e.type === 'arc') {
-      g(0, 'ARC');
-      g(8, lay);
+      start('ARC');
       g(10, e.c.x);
       g(20, e.c.y);
       g(30, 0);
@@ -86,8 +130,7 @@ export function toDXF(doc: CadDoc): string {
       continue;
     }
     if (e.type === 'polyline' && e.bulges?.some((b) => b !== 0)) {
-      g(0, 'POLYLINE');
-      g(8, lay);
+      start('POLYLINE');
       g(66, 1);
       g(10, 0);
       g(20, 0);
@@ -107,8 +150,7 @@ export function toDXF(doc: CadDoc): string {
     }
     for (const p of entityPrims(e, doc.dimStyle)) {
       if (p.kind === 'seg') {
-        g(0, 'LINE');
-        g(8, lay);
+        start('LINE');
         g(10, p.a.x);
         g(20, p.a.y);
         g(30, 0);
@@ -116,16 +158,14 @@ export function toDXF(doc: CadDoc): string {
         g(21, p.b.y);
         g(31, 0);
       } else if (p.kind === 'circle') {
-        g(0, 'CIRCLE');
-        g(8, lay);
+        start('CIRCLE');
         g(10, p.c.x);
         g(20, p.c.y);
         g(30, 0);
         g(40, p.r);
       } else if (p.kind === 'poly') {
         if (p.fill && p.pts.length === 3) {
-          g(0, 'SOLID');
-          g(8, lay);
+          start('SOLID');
           const pts = [p.pts[0], p.pts[1], p.pts[2], p.pts[2]];
           pts.forEach((q, i) => {
             g(10 + i, q.x);
@@ -134,8 +174,7 @@ export function toDXF(doc: CadDoc): string {
           });
           continue;
         }
-        g(0, 'POLYLINE');
-        g(8, lay);
+        start('POLYLINE');
         g(66, 1);
         g(10, 0);
         g(20, 0);
@@ -151,8 +190,7 @@ export function toDXF(doc: CadDoc): string {
         g(0, 'SEQEND');
         g(8, lay);
       } else {
-        g(0, 'TEXT');
-        g(8, lay);
+        start('TEXT');
         g(10, p.p.x);
         g(20, p.p.y);
         g(30, 0);

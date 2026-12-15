@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
 import type { CadDoc, Entity } from './model';
-import { isClosedShape } from './model';
+import { isClosedShape, isVisible } from './model';
 import { docBBox, entityPrims, rectPts, shapePts } from './geom';
 
 export interface View3D {
@@ -74,6 +74,7 @@ export function mount3D(container: HTMLElement, initial: CadDoc): View3D {
     const edgeMat = new THREE.LineBasicMaterial({ color: 0x1a3550 });
     const flatMat = new THREE.LineBasicMaterial({ color: 0xd0d6de });
     for (const e of doc.entities) {
+      if (!isVisible(doc, e)) continue;
       const h = e.height ?? 0;
       const shape = shapeOf(e);
       if (shape && h > 0) {

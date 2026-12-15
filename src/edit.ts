@@ -1,5 +1,5 @@
 // 수정 명령의 계산: 호 만들기, 자르기, 연장, 간격띄우기, 모깎기, 회전, 대칭, 분해, 결합
-import { newId, type ArcEnt, type DimStyle, type Entity, type LineEnt, type PolylineEnt, type Pt } from './model';
+import { newId, styleOf, type ArcEnt, type DimStyle, type Entity, type LineEnt, type PolylineEnt, type Pt } from './model';
 import { add, dist, dot, mul, norm, perp, sub } from './vec';
 import {
   cross, curveDist, curveEnd, curveParam, curvePoint, curveStart, curvesOf, curvesToPoly, intersectParams, isLoop,
@@ -9,7 +9,7 @@ import { entityPrims, shapePts } from './geom';
 
 const EPS = 1e-7;
 const angOf = (c: Pt, p: Pt) => Math.atan2(p.y - c.y, p.x - c.x);
-const keep3D = (e: Entity) => ({ ...(e.height !== undefined ? { height: e.height } : {}), ...(e.elevation !== undefined ? { elevation: e.elevation } : {}) });
+const keep3D = (e: Entity) => ({ ...styleOf(e), ...(e.height !== undefined ? { height: e.height } : {}), ...(e.elevation !== undefined ? { elevation: e.elevation } : {}) });
 
 /** 자르기/연장의 경계가 되는 도형 (치수, 글자 제외) */
 const isGeom = (e: Entity) => e.type === 'line' || e.type === 'polyline' || e.type === 'rect' || e.type === 'circle' || e.type === 'arc';
@@ -67,12 +67,13 @@ function fromPieces(orig: Entity, pieces: Curve[]): Entity | null {
   if (!pieces.length) return null;
   const first = curveStart(pieces[0]);
   const last = curveEnd(pieces[pieces.length - 1]);
-  if (orig.type === 'line') return { id: newId(), type: 'line', a: first, b: last };
+  const st = styleOf(orig);
+  if (orig.type === 'line') return { id: newId(), type: 'line', a: first, b: last, ...st };
   if (orig.type === 'circle' || orig.type === 'arc') {
     const c = pieces[0] as Extract<Curve, { k: 'arc' }>;
-    return { id: newId(), type: 'arc', c: c.c, r: c.r, a0: angOf(c.c, first), a1: angOf(c.c, last) };
+    return { id: newId(), type: 'arc', c: c.c, r: c.r, a0: angOf(c.c, first), a1: angOf(c.c, last), ...st };
   }
-  return { id: newId(), type: 'polyline', ...curvesToPoly(pieces, false), closed: false };
+  return { id: newId(), type: 'polyline', ...curvesToPoly(pieces, false), closed: false, ...st };
 }
 
 // ---------------- 자르기 ----------------
@@ -198,7 +199,7 @@ export function offsetEntity(e: Entity, d: number, side: Pt): Entity | null {
     case 'line': {
       const s = Math.sign(cross(sub(e.b, e.a), sub(side, e.a))) || 1;
       const n = mul(perp(norm(sub(e.b, e.a))), d * s);
-      return { id: newId(), type: 'line', a: add(e.a, n), b: add(e.b, n) };
+      return { id: newId(), type: 'line', a: add(e.a, n), b: add(e.b, n), ...styleOf(e) };
     }
     case 'circle': {
       const r = dist(side, e.c) < e.r ? e.r - d : e.r + d;
@@ -345,16 +346,17 @@ export function explodeEntity(e: Entity, st: DimStyle): Entity[] | null {
   if (e.type === 'rect' || e.type === 'polyline') {
     return curvesOf(e).map((c) =>
       c.k === 'seg'
-        ? ({ id: newId(), type: 'line', a: c.a, b: c.b } as Entity)
-        : ({ id: newId(), type: 'arc', c: c.c, r: c.r, a0: c.sw > 0 ? c.st : c.st + c.sw, a1: c.sw > 0 ? c.st + c.sw : c.st } as Entity),
+        ? ({ id: newId(), type: 'line', a: c.a, b: c.b, ...styleOf(e) } as Entity)
+        : ({ id: newId(), type: 'arc', c: c.c, r: c.r, a0: c.sw > 0 ? c.st : c.st + c.sw, a1: c.sw > 0 ? c.st + c.sw : c.st, ...styleOf(e) } as Entity),
     );
   }
   if (e.type === 'dim' || e.type === 'rdim') {
     return entityPrims(e, st).map((p): Entity => {
-      if (p.kind === 'seg') return { id: newId(), type: 'line', a: p.a, b: p.b };
-      if (p.kind === 'circle') return { id: newId(), type: 'circle', c: p.c, r: p.r };
-      if (p.kind === 'poly') return { id: newId(), type: 'polyline', pts: p.pts, closed: p.closed };
-      return { id: newId(), type: 'text', p: p.p, text: p.text, size: p.size, angle: p.angle };
+      const s = styleOf(e);
+      if (p.kind === 'seg') return { id: newId(), type: 'line', a: p.a, b: p.b, ...s };
+      if (p.kind === 'circle') return { id: newId(), type: 'circle', c: p.c, r: p.r, ...s };
+      if (p.kind === 'poly') return { id: newId(), type: 'polyline', pts: p.pts, closed: p.closed, ...s };
+      return { id: newId(), type: 'text', p: p.p, text: p.text, size: p.size, angle: p.angle, ...s };
     });
   }
   return null;
@@ -401,8 +403,9 @@ export function joinEntities(ents: Entity[], tol = 1e-4): { remove: string[]; ad
     const allSeg = ch.cs.every((c) => c.k === 'seg');
     const collinear =
       allSeg && ch.cs.every((c) => Math.abs(cross(norm(sub(curveEnd(c), curveStart(c))), norm(sub(E(ch), S(ch))))) < 1e-9);
-    if (!closed && collinear) out.add.push({ id: newId(), type: 'line', a: S(ch), b: E(ch) } as LineEnt);
-    else out.add.push({ id: newId(), type: 'polyline', ...curvesToPoly(ch.cs, closed), closed });
+    const st = styleOf(ents.find((e) => e.id === ch.ids[0])!);
+    if (!closed && collinear) out.add.push({ id: newId(), type: 'line', a: S(ch), b: E(ch), ...st } as LineEnt);
+    else out.add.push({ id: newId(), type: 'polyline', ...curvesToPoly(ch.cs, closed), closed, ...st });
   }
   return out;
 }
@@ -439,7 +442,7 @@ export function filletLines(l1: LineEnt, p1: Pt, l2: LineEnt, p2: Pt, r: number)
   if (k.t > dist(d1.keep, X) + 1e-9 || k.t > dist(d2.keep, X) + 1e-9) return '반지름이 너무 커요';
   const a1 = angOf(k.c, k.T1), a2 = angOf(k.c, k.T2);
   const [a0, b0] = normAng(a2 - a1) < Math.PI ? [a1, a2] : [a2, a1];
-  return { l1: set(l1, d1, k.T1), l2: set(l2, d2, k.T2), arc: { id: newId(), type: 'arc', c: k.c, r, a0, a1: b0 } };
+  return { l1: set(l1, d1, k.T1), l2: set(l2, d2, k.T2), arc: { id: newId(), type: 'arc', c: k.c, r, a0, a1: b0, ...styleOf(l1) } };
 }
 
 /** 사각형이면 닫힌 연속선으로 */

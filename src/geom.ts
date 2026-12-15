@@ -1,4 +1,4 @@
-import type { CadDoc, DimEnt, DimStyle, Entity, Pt, RadDimEnt } from './model';
+import { isVisible, type CadDoc, type DimEnt, type DimStyle, type Entity, type Pt, type RadDimEnt } from './model';
 
 import { add, dist, dot, len, mid, mul, norm, perp, polar, sub } from './vec';
 import { curveEnd, curveParam, curvePoint, curveStart, curvesOf, intersectParams, intersectPoints, isLoop, tessellate, type Curve } from './curve';
@@ -184,9 +184,9 @@ export function entityPrims(e: Entity, st: DimStyle): Prim[] {
     case 'text':
       return [{ kind: 'text', p: e.p, text: e.text, size: e.size, angle: e.angle ?? 0, align: 'left' }];
     case 'dim':
-      return linearDimPrims(e, st);
+      return linearDimPrims(e, e.textSize ? { ...st, textSize: e.textSize } : st);
     case 'rdim':
-      return radDimPrims(e, st);
+      return radDimPrims(e, e.textSize ? { ...st, textSize: e.textSize } : st);
   }
 }
 
@@ -234,7 +234,7 @@ export function entityBBox(e: Entity, st: DimStyle): BBox | null {
 }
 
 export function docBBox(doc: CadDoc): BBox | null {
-  return primsBBox(doc.entities.flatMap((e) => entityPrims(e, doc.dimStyle)));
+  return primsBBox(doc.entities.filter((e) => isVisible(doc, e)).flatMap((e) => entityPrims(e, doc.dimStyle)));
 }
 
 // ---------- 선택 판정 ----------

@@ -11,6 +11,63 @@ interface Base {
   height?: number;
   /** 3D 바닥 높이 (z) */
   elevation?: number;
+  /** 레이어 이름. 없으면 '0' */
+  layer?: string;
+  /** 색 (#rrggbb). 없으면 레이어 색 */
+  color?: string;
+  /** 선 종류. 없으면 레이어 선 종류 */
+  linetype?: Linetype;
+}
+
+export type Linetype = 'continuous' | 'center' | 'hidden';
+
+/** 선 종류별 대시 패턴 (mm, 선/빈칸 번갈아). 실선은 빈 배열 */
+export const LINETYPES: Record<Linetype, { name: string; dxf: string; dash: number[] }> = {
+  continuous: { name: '실선', dxf: 'CONTINUOUS', dash: [] },
+  center: { name: '중심선', dxf: 'CENTER', dash: [12, 3, 2, 3] },
+  hidden: { name: '숨은선', dxf: 'HIDDEN', dash: [4, 2] },
+};
+
+export interface Layer {
+  name: string;
+  color: string;
+  linetype: Linetype;
+  visible: boolean;
+}
+
+/** 기본 색 (흰색: 화면에서는 기본 색, 흰 종이에서는 검정) */
+export const DEFAULT_COLOR = '#ffffff';
+
+/** 기본 색 목록 (AutoCAD 색 번호 1~9 와 같은 색) */
+export const PALETTE: { aci: number; hex: string; name: string }[] = [
+  { aci: 1, hex: '#ff0000', name: '빨강' },
+  { aci: 2, hex: '#ffff00', name: '노랑' },
+  { aci: 3, hex: '#00ff00', name: '초록' },
+  { aci: 4, hex: '#00ffff', name: '하늘' },
+  { aci: 5, hex: '#0000ff', name: '파랑' },
+  { aci: 6, hex: '#ff00ff', name: '자홍' },
+  { aci: 7, hex: '#ffffff', name: '흰색/검정' },
+  { aci: 8, hex: '#808080', name: '회색' },
+  { aci: 9, hex: '#c0c0c0', name: '밝은 회색' },
+];
+
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+/** 가장 가까운 AutoCAD 색 번호 (DXF 용) */
+export function nearestAci(hex: string): number {
+  const c = rgb(hex);
+  let best = 7, bd = Infinity;
+  for (const p of PALETTE) {
+    const q = rgb(p.hex);
+    const d = (c[0] - q[0]) ** 2 + (c[1] - q[1]) ** 2 + (c[2] - q[2]) ** 2;
+    if (d < bd) [bd, best] = [d, p.aci];
+  }
+  return best;
+}
+
+/** 흰 종이에 출력할 때의 색: 흰색은 검정으로 */
+export function paperColor(hex: string): string {
+  return hex.toLowerCase() === DEFAULT_COLOR ? '#000000' : hex;
 }
 
 export interface LineEnt extends Base {
@@ -64,6 +121,8 @@ export interface DimEnt extends Base {
   a: Pt;
   b: Pt;
   pos: Pt;
+  /** 이 치수만의 글자 크기. 없으면 치수 설정 값 */
+  textSize?: number;
 }
 
 /** 반지름/지름 치수 */
@@ -73,6 +132,8 @@ export interface RadDimEnt extends Base {
   c: Pt;
   r: number;
   angle: number; // 라디안
+  /** 이 치수만의 글자 크기. 없으면 치수 설정 값 */
+  textSize?: number;
 }
 
 export type Entity = LineEnt | PolylineEnt | RectEnt | CircleEnt | ArcEnt | TextEnt | DimEnt | RadDimEnt;
@@ -89,6 +150,11 @@ export interface CadDoc {
   units: 'mm';
   entities: Entity[];
   dimStyle: DimStyle;
+  layers: Layer[];
+  /** 새로 그리는 도형이 들어갈 레이어 */
+  currentLayer: string;
+  /** 선 종류 축척 (대시 길이 배율) */
+  ltScale: number;
 }
 
 export function newDoc(): CadDoc {
@@ -98,6 +164,9 @@ export function newDoc(): CadDoc {
     units: 'mm',
     entities: [],
     dimStyle: { textSize: 5, arrowSize: 3, precision: 1 },
+    layers: [{ name: '0', color: DEFAULT_COLOR, linetype: 'continuous', visible: true }],
+    currentLayer: '0',
+    ltScale: 1,
   };
 }
 
@@ -117,11 +186,43 @@ export function parseDoc(text: string): CadDoc {
     throw new Error('AngelCAD 파일 형식이 아닙니다.');
   }
   const base = newDoc();
+  const layers: Layer[] = Array.isArray(raw.layers) && raw.layers.length ? raw.layers : base.layers;
+  if (!layers.some((l) => l.name === '0')) layers.unshift(base.layers[0]);
+  const current = layers.some((l) => l.name === raw.currentLayer) ? raw.currentLayer : '0';
   return {
     ...base,
     entities: raw.entities,
     dimStyle: { ...base.dimStyle, ...(raw.dimStyle ?? {}) },
+    layers,
+    currentLayer: current,
+    ltScale: raw.ltScale > 0 ? raw.ltScale : 1,
   };
+}
+
+export function layerOf(doc: CadDoc, e: Entity): Layer {
+  const name = e.layer ?? '0';
+  return doc.layers.find((l) => l.name === name) ?? doc.layers[0];
+}
+
+/** 레이어가 켜져 있는 도형인지 */
+export function isVisible(doc: CadDoc, e: Entity): boolean {
+  return layerOf(doc, e).visible;
+}
+
+/** 레이어를 따르는 값까지 풀어 쓴 실제 색과 선 종류. 치수는 항상 실선 */
+export function effStyle(doc: CadDoc, e: Entity): { color: string; linetype: Linetype } {
+  const l = layerOf(doc, e);
+  const isDim = e.type === 'dim' || e.type === 'rdim' || e.type === 'text';
+  return { color: e.color ?? l.color, linetype: isDim ? 'continuous' : (e.linetype ?? l.linetype) };
+}
+
+/** 레이어, 색, 선 종류만 뽑기 (수정 명령으로 새로 생긴 도형이 원본을 따르게) */
+export function styleOf(e: Entity): Pick<Base, 'layer' | 'color' | 'linetype'> {
+  const o: Pick<Base, 'layer' | 'color' | 'linetype'> = {};
+  if (e.layer) o.layer = e.layer;
+  if (e.color) o.color = e.color;
+  if (e.linetype) o.linetype = e.linetype;
+  return o;
 }
 
 /** 3D 로 돌출 가능한 닫힌 도형인지 */
