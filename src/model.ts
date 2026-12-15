@@ -23,6 +23,8 @@ export interface PolylineEnt extends Base {
   type: 'polyline';
   pts: Pt[];
   closed: boolean;
+  /** 구간 i(pts[i]→pts[i+1]) 의 볼록 정도 tan(중심각/4). 0 이면 직선, + 면 반시계 호. 없으면 모두 직선 */
+  bulges?: number[];
 }
 
 export interface RectEnt extends Base {
@@ -37,11 +39,22 @@ export interface CircleEnt extends Base {
   r: number;
 }
 
+/** 호: 중심 c, 반지름 r, a0 에서 a1 까지 반시계 방향 (라디안) */
+export interface ArcEnt extends Base {
+  type: 'arc';
+  c: Pt;
+  r: number;
+  a0: number;
+  a1: number;
+}
+
 export interface TextEnt extends Base {
   type: 'text';
   p: Pt;
   text: string;
   size: number;
+  /** 회전 각도 (라디안) */
+  angle?: number;
 }
 
 /** 선형 치수: a, b 는 측정점, pos 는 치수선이 지나가는 점 */
@@ -62,7 +75,7 @@ export interface RadDimEnt extends Base {
   angle: number; // 라디안
 }
 
-export type Entity = LineEnt | PolylineEnt | RectEnt | CircleEnt | TextEnt | DimEnt | RadDimEnt;
+export type Entity = LineEnt | PolylineEnt | RectEnt | CircleEnt | ArcEnt | TextEnt | DimEnt | RadDimEnt;
 
 export interface DimStyle {
   textSize: number;

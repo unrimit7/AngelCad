@@ -73,6 +73,38 @@ export function toDXF(doc: CadDoc): string {
   for (const e of doc.entities) {
     const layer = e.type === 'dim' || e.type === 'rdim' ? 'DIM' : 'ZERO';
     const lay = layer === 'ZERO' ? '0' : layer;
+    // 호와 볼록값이 있는 연속선은 DXF 의 ARC / 볼록값(42) 으로 그대로 저장
+    if (e.type === 'arc') {
+      g(0, 'ARC');
+      g(8, lay);
+      g(10, e.c.x);
+      g(20, e.c.y);
+      g(30, 0);
+      g(40, e.r);
+      g(50, (e.a0 * 180) / Math.PI);
+      g(51, (e.a1 * 180) / Math.PI);
+      continue;
+    }
+    if (e.type === 'polyline' && e.bulges?.some((b) => b !== 0)) {
+      g(0, 'POLYLINE');
+      g(8, lay);
+      g(66, 1);
+      g(10, 0);
+      g(20, 0);
+      g(30, 0);
+      g(70, e.closed ? 1 : 0);
+      e.pts.forEach((q, i) => {
+        g(0, 'VERTEX');
+        g(8, lay);
+        g(10, q.x);
+        g(20, q.y);
+        g(30, 0);
+        if (e.bulges![i]) g(42, e.bulges![i]);
+      });
+      g(0, 'SEQEND');
+      g(8, lay);
+      continue;
+    }
     for (const p of entityPrims(e, doc.dimStyle)) {
       if (p.kind === 'seg') {
         g(0, 'LINE');

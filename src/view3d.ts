@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
 import type { CadDoc, Entity } from './model';
 import { isClosedShape } from './model';
-import { docBBox, entityPrims, rectPts } from './geom';
+import { docBBox, entityPrims, rectPts, shapePts } from './geom';
 
 export interface View3D {
   update(doc: CadDoc): void;
@@ -20,7 +20,7 @@ function shapeOf(e: Entity): THREE.Shape | null {
     s.absarc(e.c.x, e.c.y, e.r, 0, Math.PI * 2, false);
     return s;
   }
-  const pts = e.type === 'rect' ? rectPts(e.a, e.b) : e.pts;
+  const pts = e.type === 'rect' ? rectPts(e.a, e.b) : shapePts(e);
   s.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) s.lineTo(pts[i].x, pts[i].y);
   s.closePath();

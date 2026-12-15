@@ -1,18 +1,8 @@
 import type { CadDoc, DimEnt, DimStyle, Entity, Pt, RadDimEnt } from './model';
 
-export const add = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y });
-export const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
-export const mul = (a: Pt, k: number): Pt => ({ x: a.x * k, y: a.y * k });
-export const dot = (a: Pt, b: Pt): number => a.x * b.x + a.y * b.y;
-export const len = (a: Pt): number => Math.hypot(a.x, a.y);
-export const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
-export const mid = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-export const perp = (a: Pt): Pt => ({ x: -a.y, y: a.x });
-export const norm = (a: Pt): Pt => {
-  const l = len(a);
-  return l < 1e-12 ? { x: 1, y: 0 } : { x: a.x / l, y: a.y / l };
-};
-export const polar = (c: Pt, r: number, ang: number): Pt => ({ x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang) });
+import { add, dist, dot, len, mid, mul, norm, perp, polar, sub } from './vec';
+import { curveEnd, curvePoint, curveStart, curvesOf, intersectPoints, isLoop, tessellate, type Curve } from './curve';
+export * from './vec';
 
 export function distToSeg(p: Pt, a: Pt, b: Pt): number {
   const ab = sub(b, a);
@@ -44,7 +34,13 @@ export function rectPts(a: Pt, b: Pt): Pt[] {
   ];
 }
 
-/** 선분 목록 (교점, 선택 상자 판정용) */
+/** 연속선/호를 화면에 그릴 점 목록으로 (호 구간은 잘게 나눔) */
+export function shapePts(e: Entity): Pt[] {
+  if (e.type === 'polyline' && !e.bulges?.some((b) => b !== 0)) return e.pts;
+  return tessellate(curvesOf(e), isLoop(e));
+}
+
+/** 선분 목록 (호는 잘게 나눈 선분) */
 export function segmentsOf(e: Entity): [Pt, Pt][] {
   switch (e.type) {
     case 'line':
@@ -53,10 +49,13 @@ export function segmentsOf(e: Entity): [Pt, Pt][] {
       const p = rectPts(e.a, e.b);
       return p.map((q, i) => [q, p[(i + 1) % 4]] as [Pt, Pt]);
     }
-    case 'polyline': {
+    case 'polyline':
+    case 'arc': {
+      const pts = shapePts(e);
+      const closed = isLoop(e);
       const out: [Pt, Pt][] = [];
-      for (let i = 0; i < e.pts.length - 1; i++) out.push([e.pts[i], e.pts[i + 1]]);
-      if (e.closed && e.pts.length > 2) out.push([e.pts[e.pts.length - 1], e.pts[0]]);
+      for (let i = 0; i < pts.length - 1; i++) out.push([pts[i], pts[i + 1]]);
+      if (closed && pts.length > 2) out.push([pts[pts.length - 1], pts[0]]);
       return out;
     }
     default:
@@ -177,11 +176,13 @@ export function entityPrims(e: Entity, st: DimStyle): Prim[] {
     case 'rect':
       return [{ kind: 'poly', pts: rectPts(e.a, e.b), closed: true }];
     case 'polyline':
-      return [{ kind: 'poly', pts: e.pts, closed: e.closed }];
+      return [{ kind: 'poly', pts: shapePts(e), closed: e.closed }];
+    case 'arc':
+      return [{ kind: 'poly', pts: shapePts(e), closed: false }];
     case 'circle':
       return [{ kind: 'circle', c: e.c, r: e.r }];
     case 'text':
-      return [{ kind: 'text', p: e.p, text: e.text, size: e.size, angle: 0, align: 'left' }];
+      return [{ kind: 'text', p: e.p, text: e.text, size: e.size, angle: e.angle ?? 0, align: 'left' }];
     case 'dim':
       return linearDimPrims(e, st);
     case 'rdim':
@@ -276,9 +277,11 @@ export interface SnapPt {
 
 export function snapPoints(e: Entity): SnapPt[] {
   const out: SnapPt[] = [];
-  const segs = segmentsOf(e);
-  for (const [a, b] of segs) {
-    out.push({ p: a, kind: 'end' }, { p: b, kind: 'end' }, { p: mid(a, b), kind: 'mid' });
+  if (e.type !== 'circle') {
+    for (const c of curvesOf(e)) {
+      out.push({ p: curveStart(c), kind: 'end' }, { p: curveEnd(c), kind: 'end' }, { p: curvePoint(c, 0.5), kind: 'mid' });
+      if (c.k === 'arc') out.push({ p: c.c, kind: 'center' });
+    }
   }
   if (e.type === 'rect') out.push({ p: mid(e.a, e.b), kind: 'center' });
   if (e.type === 'circle') {
@@ -290,14 +293,11 @@ export function snapPoints(e: Entity): SnapPt[] {
 }
 
 export function intersections(ents: Entity[]): Pt[] {
-  const segs = ents.flatMap(segmentsOf);
+  const cs: Curve[] = ents.flatMap(curvesOf);
   const out: Pt[] = [];
-  if (segs.length > 400) return out; // 너무 많으면 성능상 생략
-  for (let i = 0; i < segs.length; i++) {
-    for (let j = i + 1; j < segs.length; j++) {
-      const p = segIntersect(segs[i][0], segs[i][1], segs[j][0], segs[j][1]);
-      if (p) out.push(p);
-    }
+  if (cs.length > 400) return out; // 너무 많으면 성능상 생략
+  for (let i = 0; i < cs.length; i++) {
+    for (let j = i + 1; j < cs.length; j++) out.push(...intersectPoints(cs[i], cs[j]));
   }
   return out;
 }
@@ -328,6 +328,7 @@ export function translateEntity(e: Entity, d: Pt): Entity {
     case 'polyline':
       return { ...e, pts: e.pts.map(t) };
     case 'circle':
+    case 'arc':
       return { ...e, c: t(e.c) };
     case 'text':
       return { ...e, p: t(e.p) };
