@@ -216,3 +216,15 @@ describe('분해와 결합', () => {
   });
   it('떨어진 선은 결합 안 됨', () => expect(joinEntities([L('a', 0, 0, 10, 0), L('b', 20, 0, 30, 0)]).add).toHaveLength(0));
 });
+
+import { hangulToKeys } from '../src/hangul';
+describe('한글 자판으로 친 명령어', () => {
+  it('자모와 완성 글자', () => {
+    expect(hangulToKeys('ㅣ')).toBe('l');
+    expect(hangulToKeys('채')).toBe('co');
+    expect(hangulToKeys('ㅅㄱ')).toBe('tr');
+    expect(hangulToKeys('ㄷㅌ')).toBe('ex');
+    expect(hangulToKeys('개')).toBe('ro');
+    expect(hangulToKeys('l')).toBe('l');
+  });
+});

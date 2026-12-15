@@ -4,15 +4,33 @@ import {
   boxSelect, dist, docBBox, entityPrims, findSnap, fmt, hitTest, mid, ortho, parseCoord,
   snapToGrid, sub, translateEntity, type BBox, type Prim, type SnapPt,
 } from './geom';
+import {
+  arc3, arcCSE, asPolyline, explodeEntity, extendEntity, filletAll, filletLines, filletVertex, joinEntities, mirror, offsetEntity,
+  pickOn, rotation, sharedVertex, transformEntity, trimEntity, type Xform,
+} from './edit';
+import { hangulToKeys } from './hangul';
 import { toDXF, toSVG } from './export';
 import type { View3D } from './view3d';
 
-type Tool = 'select' | 'line' | 'polyline' | 'rect' | 'circle' | 'text' | 'dim' | 'adim' | 'rdim' | 'ddim' | 'move' | 'copy';
+type Tool =
+  | 'select' | 'line' | 'polyline' | 'rect' | 'circle' | 'arc' | 'text' | 'dim' | 'adim' | 'rdim' | 'ddim'
+  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join';
 
 const TOOL_NAMES: Record<Tool, string> = {
-  select: '선택', line: '선', polyline: '연속선', rect: '사각형', circle: '원', text: '글자',
+  select: '선택', line: '선', polyline: '연속선', rect: '사각형', circle: '원', arc: '호', text: '글자',
   dim: '선형 치수', adim: '정렬 치수', rdim: '반지름 치수', ddim: '지름 치수', move: '이동', copy: '복사',
+  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합',
 };
+
+/** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
+const COMMANDS: Record<string, Tool | 'erase' | 'fit'> = {
+  l: 'line', line: 'line', pl: 'polyline', p: 'polyline', rec: 'rect', r: 'rect', c: 'circle', ci: 'circle', a: 'arc', arc: 'arc',
+  t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim',
+  m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
+  x: 'explode', j: 'join', e: 'erase', z: 'fit',
+};
+/** 명령 전에 객체를 먼저 골라야 하는 명령 */
+const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'explode', 'join'];
 
 const AUTOSAVE_KEY = 'mycad.autosave.v1';
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -23,6 +41,16 @@ let selection = new Set<string>();
 let tool: Tool = 'select';
 let pts: Pt[] = []; // 현재 명령에서 찍은 점들
 let pickedCircle: Entity | null = null;
+let picking = false; // 명령 전에 객체를 고르는 중 (Enter 로 확정)
+let arcCenter = false; // 호: 중심점부터 입력
+let offsetDist = 10; // 마지막 간격띄우기 거리
+let offsetAsk = true; // 간격띄우기: 거리 입력 단계
+let offsetTarget: Entity | null = null;
+let filletR = 0; // 모깎기 반지름
+let filletAskR = false;
+let filletPoly = false; // 모깎기: 연속선 전체 모서리
+let filletFirst: { e: Entity; p: Pt } | null = null;
+let mirrorAsk = false; // 대칭: 원본 삭제 여부 묻는 중
 const view = { cx: 0, cy: 0, scale: 3 }; // scale: 화면 px / mm
 const toggles = { grid: true, gridSnap: false, osnap: true, ortho: false };
 let cursor: Pt = { x: 0, y: 0 }; // 스냅 적용된 커서 (world)
@@ -113,32 +141,153 @@ function addEntity(e: Entity) {
 
 // ---------------- 도구 ----------------
 function setTool(t: Tool) {
-  if ((t === 'move' || t === 'copy') && selection.size === 0) {
-    toast('먼저 이동/복사할 객체를 선택하세요');
-    t = 'select';
-  }
   tool = t;
   if (t !== 'select') lastTool = t;
   pts = [];
   pickedCircle = null;
   boxStart = null;
+  picking = false;
+  arcCenter = false;
+  offsetAsk = true;
+  offsetTarget = null;
+  filletAskR = false;
+  filletPoly = false;
+  filletFirst = null;
+  mirrorAsk = false;
   document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
-  if (t !== 'select' && t !== 'move' && t !== 'copy') selection.clear();
+  if (NEEDS_SEL.includes(t)) picking = selection.size === 0;
+  else if (t !== 'select') selection.clear();
   cmd.value = '';
   updatePrompt();
   renderProps();
   draw();
+  if (!picking && (t === 'explode' || t === 'join')) runOnSelection();
+}
+
+/** 분해/결합: 고른 객체에 바로 실행 */
+function runOnSelection() {
+  const sel = doc.entities.filter((e) => selection.has(e.id));
+  if (tool === 'explode') {
+    const parts = new Map<string, Entity[]>();
+    for (const e of sel) {
+      const r = explodeEntity(e, doc.dimStyle);
+      if (r) parts.set(e.id, r);
+    }
+    if (parts.size) commit(() => { doc.entities = doc.entities.flatMap((e) => parts.get(e.id) ?? [e]); });
+    toast(parts.size ? `${parts.size}개를 분해했어요` : '분해할 수 있는 도형이 없어요 (사각형, 연속선, 치수만 돼요)');
+  } else if (tool === 'join') {
+    const r = joinEntities(sel);
+    if (r.add.length) commit(() => { doc.entities = [...doc.entities.filter((e) => !r.remove.includes(e.id)), ...r.add]; });
+    toast(r.add.length ? `${r.remove.length}개를 ${r.add.length}개로 결합했어요` : '끝점이 맞닿은 선/호/열린 연속선이 없어요');
+  }
+  selection.clear();
+  setTool('select');
+}
+
+/** 고른 객체에 회전/대칭 적용. keep 이면 원본을 두고 새로 만듦 */
+function applyXform(x: Xform, keep: boolean) {
+  commit(() => {
+    if (keep) doc.entities.push(...doc.entities.filter((e) => selection.has(e.id)).map((e) => transformEntity({ ...cloneEntity(e), id: newId() }, x)));
+    else doc.entities = doc.entities.map((e) => (selection.has(e.id) ? transformEntity(e, x) : e));
+  });
+}
+
+function finishMirror(erase: boolean) {
+  applyXform(mirror(pts[0], pts[1]), !erase);
+  selection.clear();
+  setTool('select');
+}
+
+const isShape = (e: Entity) => e.type === 'line' || e.type === 'polyline' || e.type === 'rect' || e.type === 'circle' || e.type === 'arc';
+
+/** 커서 아래의 도형 (위에 그린 것 먼저) */
+function pickEntity(p: Pt, ok: (e: Entity) => boolean = () => true): Entity | null {
+  const tol = 6 / view.scale;
+  return [...doc.entities].reverse().find((e) => ok(e) && hitTest(e, p, tol, doc.dimStyle)) ?? null;
+}
+
+/** 도형을 직접 클릭하는 단계인지 (스냅 없이 고르는 상자 커서) */
+function objPickMode(): boolean {
+  return picking || ['trim', 'extend', 'fillet', 'explode', 'join'].includes(tool) || (tool === 'offset' && !offsetAsk && !offsetTarget);
+}
+
+function replaceEntity(id: string, ...withEnts: Entity[]) {
+  const i = doc.entities.findIndex((x) => x.id === id);
+  if (i >= 0) doc.entities.splice(i, 1, ...withEnts);
+}
+
+function filletClick() {
+  const e = pickEntity(rawCursor, (x) => x.type === 'line' || x.type === 'polyline' || x.type === 'rect');
+  if (!e) return toast('선, 연속선, 사각형을 클릭하세요');
+  if (filletPoly) {
+    const r = filletAll(e, filletR);
+    if (!r || !r.count) return toast(filletR > 0 ? '둥글게 할 수 있는 모서리가 없어요' : '반지름을 먼저 정하세요 (R 입력)');
+    commit(() => replaceEntity(e.id, r.pl));
+    toast(`모서리 ${r.count}개를 둥글게 했어요`);
+    return setTool('select');
+  }
+  if (!filletFirst) {
+    filletFirst = { e, p: rawCursor };
+    return;
+  }
+  const f = filletFirst;
+  filletFirst = null;
+  if (f.e.id === e.id) {
+    const pl = asPolyline(e);
+    if (!pl) return toast('서로 다른 두 선을 클릭하세요');
+    const v = sharedVertex(pl, pickOn(pl, f.p)!.i, pickOn(pl, rawCursor)!.i);
+    if (v === null) return toast('이웃한 두 변을 클릭하세요');
+    const r = filletVertex(pl, v, filletR);
+    if (typeof r === 'string') return toast(r);
+    commit(() => replaceEntity(e.id, r));
+  } else if (f.e.type === 'line' && e.type === 'line') {
+    const r = filletLines(f.e, f.p, e, rawCursor, filletR);
+    if (typeof r === 'string') return toast(r);
+    commit(() => {
+      replaceEntity(r.l1.id, r.l1);
+      replaceEntity(r.l2.id, r.l2);
+      if (r.arc) doc.entities.push(r.arc);
+    });
+  } else return toast('선끼리, 또는 같은 연속선/사각형의 이웃한 두 변을 고르세요');
+  setTool('select');
 }
 
 function updatePrompt() {
   const n = pts.length;
   let p = '명령:';
+  if (picking) {
+    promptEl.textContent = `${TOOL_NAMES[tool]}: 객체 선택 후 Enter (선택 ${selection.size}개)`;
+    return;
+  }
+  const r3 = (v: number) => fmt(v, 3);
   switch (tool) {
     case 'select': p = '선택: 클릭 또는 드래그 (오른쪽→왼쪽 드래그는 걸치기)'; break;
     case 'line': p = n === 0 ? '선: 첫 점' : '선: 다음 점 (길이 입력 가능, Enter/Esc 종료)'; break;
     case 'polyline': p = n === 0 ? '연속선: 첫 점' : '연속선: 다음 점 (C 입력: 닫기, Enter 종료)'; break;
     case 'rect': p = n === 0 ? '사각형: 첫 모서리' : '사각형: 반대 모서리 (가로,세로 입력 가능)'; break;
     case 'circle': p = n === 0 ? '원: 중심점' : '원: 반지름 (숫자 입력 가능)'; break;
+    case 'arc':
+      p = arcCenter
+        ? ['호: 중심점', '호: 시작점', '호: 끝점 (반시계 방향)'][n]
+        : ['호: 시작점 또는 [중심(C)]', '호: 두 번째 점', '호: 끝점'][n];
+      break;
+    case 'rotate': p = n === 0 ? '회전: 기준점' : '회전: 각도 (숫자 입력 가능, 반시계 +)'; break;
+    case 'mirror':
+      p = mirrorAsk ? '대칭: 원본을 지울까요? [예(Y)/아니오(N)] <N>' : n === 0 ? '대칭: 대칭선 첫 점' : '대칭: 대칭선 둘째 점';
+      break;
+    case 'offset':
+      p = offsetAsk ? `간격띄우기: 거리 입력 또는 두 점 클릭 <${r3(offsetDist)}>`
+        : offsetTarget ? '간격띄우기: 띄울 쪽 클릭'
+        : `간격띄우기 (${r3(offsetDist)}): 객체 클릭 (Enter 끝)`;
+      break;
+    case 'trim': p = '자르기: 지울 부분 클릭 (Shift+클릭은 연장, Enter 끝)'; break;
+    case 'extend': p = '연장: 늘일 끝 쪽 클릭 (Shift+클릭은 자르기, Enter 끝)'; break;
+    case 'fillet':
+      p = filletAskR ? `모깎기: 반지름 입력 <${r3(filletR)}>`
+        : filletPoly ? '모깎기: 모든 모서리를 둥글게 할 연속선/사각형 클릭'
+        : filletFirst ? '모깎기: 둘째 선 클릭'
+        : `모깎기 (반지름 ${r3(filletR)}): 첫 선 클릭 또는 [반지름(R) 연속선(P)]`;
+      break;
     case 'text': p = n === 0 ? '글자: 위치 클릭' : '글자: 내용 입력 후 Enter'; break;
     case 'dim':
     case 'adim': p = n === 0 ? '치수: 첫 점' : n === 1 ? '치수: 둘째 점' : '치수: 치수선 위치'; break;
@@ -152,6 +301,7 @@ function updatePrompt() {
 
 /** 점 하나가 입력됐을 때 (클릭이나 좌표 입력) */
 function pushPoint(p: Pt) {
+  if (picking) return;
   const last = pts[pts.length - 1];
   switch (tool) {
     case 'line':
@@ -202,6 +352,70 @@ function pushPoint(p: Pt) {
         pickedCircle = null;
       }
       break;
+    case 'arc':
+      pts.push(p);
+      if (pts.length === 3) {
+        const a = arcCenter ? arcCSE(pts[0], pts[1], pts[2]) : arc3(pts[0], pts[1], pts[2]);
+        if (a) addEntity(a);
+        else toast('세 점이 한 줄에 있어서 호를 만들 수 없어요');
+        setTool('select');
+        return;
+      }
+      break;
+    case 'rotate':
+      if (!last) pts.push(p);
+      else {
+        applyXform(rotation(last, Math.atan2(p.y - last.y, p.x - last.x)), false);
+        selection.clear();
+        setTool('select');
+        return;
+      }
+      break;
+    case 'mirror':
+      if (mirrorAsk) break;
+      if (last && dist(last, p) < 1e-9) break;
+      pts.push(p);
+      if (pts.length === 2) mirrorAsk = true;
+      break;
+    case 'offset':
+      if (offsetAsk) {
+        pts.push(p);
+        if (pts.length === 2) {
+          if (dist(pts[0], pts[1]) > 1e-9) {
+            offsetDist = dist(pts[0], pts[1]);
+            offsetAsk = false;
+          }
+          pts = [];
+        }
+      } else if (!offsetTarget) {
+        offsetTarget = pickEntity(rawCursor, isShape);
+        if (!offsetTarget) toast('선, 원, 호, 사각형, 연속선을 클릭하세요');
+      } else {
+        const o = offsetEntity(offsetTarget, offsetDist, rawCursor);
+        if (o) addEntity(o);
+        else toast('이 거리로는 안쪽에 만들 수 없어요');
+        offsetTarget = null;
+      }
+      break;
+    case 'trim':
+    case 'extend': {
+      const e = pickEntity(rawCursor, isShape);
+      if (!e) break;
+      if ((tool === 'extend') !== shiftDown) {
+        const r = extendEntity(doc.entities, e, rawCursor);
+        if (r) commit(() => replaceEntity(e.id, r));
+        else toast('늘일 수 있는 경계가 없어요');
+      } else {
+        const r = trimEntity(doc.entities, e, rawCursor);
+        if (r) commit(() => replaceEntity(e.id, ...r));
+        else toast('여기는 자를 수 없어요 (원은 교점이 2개 이상 있어야 해요)');
+      }
+      break;
+    }
+    case 'fillet':
+      filletClick();
+      if (tool !== 'fillet') return;
+      break;
     case 'move':
     case 'copy':
       if (!last) pts.push(p);
@@ -249,6 +463,26 @@ function finishPolyline(closed: boolean) {
 
 /** Enter / Space / 오른쪽 클릭: 현재 명령 끝내기 (AutoCAD 처럼). 명령이 없으면 repeat 일 때 마지막 명령 다시 실행 */
 function finishCommand(repeat = true) {
+  if (picking) {
+    if (!selection.size) return setTool('select');
+    picking = false;
+    if (tool === 'explode' || tool === 'join') return runOnSelection();
+    updatePrompt();
+    draw();
+    return;
+  }
+  if (tool === 'offset' && offsetAsk) {
+    offsetAsk = false;
+    pts = [];
+    updatePrompt();
+    return;
+  }
+  if (tool === 'fillet' && filletAskR) {
+    filletAskR = false;
+    updatePrompt();
+    return;
+  }
+  if (tool === 'mirror' && mirrorAsk) return finishMirror(false);
   if (tool === 'select') {
     if (repeat && lastTool) setTool(lastTool);
     return;
@@ -279,7 +513,26 @@ function submitCmd() {
     return;
   }
   if (!raw) return finishCommand();
-  if (tool === 'polyline' && /^c$/i.test(raw)) return finishPolyline(true);
+  const key = hangulToKeys(raw).toLowerCase();
+  const isNum = /^[-+]?(\d+\.?\d*|\.\d+)$/.test(raw);
+  const back = () => { updatePrompt(); draw(); };
+  if (tool === 'polyline' && key === 'c') return finishPolyline(true);
+  if (tool === 'arc' && pts.length === 0 && key === 'c') { arcCenter = true; return back(); }
+  if (tool === 'mirror' && mirrorAsk) return finishMirror(key === 'y' || raw === '예');
+  if (tool === 'rotate' && pts.length === 1 && !picking && isNum) {
+    applyXform(rotation(pts[0], (parseFloat(raw) * Math.PI) / 180), false);
+    selection.clear();
+    return setTool('select');
+  }
+  if (tool === 'offset' && offsetAsk && isNum) {
+    if (parseFloat(raw) > 0) { offsetDist = parseFloat(raw); offsetAsk = false; pts = []; }
+    return back();
+  }
+  if (tool === 'fillet') {
+    if (filletAskR && isNum) { filletR = Math.max(0, parseFloat(raw)); filletAskR = false; return back(); }
+    if (key === 'r') { filletAskR = true; return back(); }
+    if (key === 'p') { filletPoly = true; filletFirst = null; return back(); }
+  }
   const last = pts[pts.length - 1] ?? null;
   // 원: 숫자 하나는 반지름
   if (tool === 'circle' && last && /^[\d.]+$/.test(raw)) {
@@ -299,11 +552,14 @@ function submitCmd() {
     pushPoint(p);
     return;
   }
-  // 명령어 단축키
-  const map: Record<string, Tool> = { l: 'line', line: 'line', p: 'polyline', pl: 'polyline', r: 'rect', rec: 'rect', c: 'circle', t: 'text', d: 'dim', a: 'adim', m: 'move', o: 'copy', co: 'copy' };
-  const t = map[raw.toLowerCase()];
-  if (t) setTool(t);
-  else toast(`알 수 없는 입력: ${raw}`);
+  // 명령어 (AutoCAD 단축 명령)
+  const t = COMMANDS[key];
+  if (t === 'erase') {
+    if (selection.size) deleteSelection();
+    else toast('지울 객체를 먼저 선택하세요');
+  } else if (t === 'fit') fitView();
+  else if (t) setTool(t);
+  else toast(`알 수 없는 명령: ${raw}`);
 }
 
 // ---------------- 커서/스냅 ----------------
@@ -312,7 +568,7 @@ function updateCursor(screen: Pt) {
   rawCursor = toWorld(screen);
   let p = rawCursor;
   snap = null;
-  if (toggles.osnap && tool !== 'select') {
+  if (toggles.osnap && tool !== 'select' && !objPickMode()) {
     const s = findSnap(doc.entities, rawCursor, 10 / view.scale);
     if (s) {
       snap = s;
@@ -321,7 +577,7 @@ function updateCursor(screen: Pt) {
   }
   if (!snap && toggles.gridSnap) p = snapToGrid(p, gridStep());
   const last = pts[pts.length - 1];
-  if (!snap && last && (toggles.ortho || shiftDown) && ['line', 'polyline', 'move', 'copy'].includes(tool)) p = ortho(last, p);
+  if (!snap && last && (toggles.ortho || shiftDown) && ['line', 'polyline', 'move', 'copy', 'rotate', 'mirror'].includes(tool)) p = ortho(last, p);
   cursor = p;
   $('#coords').textContent = `${fmt(p.x, 2)}, ${fmt(p.y, 2)}`;
 }
@@ -420,6 +676,10 @@ function previewEntity(): Entity | null {
       return last ? { id, type: 'rect', a: last, b: c } : null;
     case 'circle':
       return last ? { id, type: 'circle', c: last, r: dist(last, c) } : null;
+    case 'arc':
+      if (pts.length === 1) return { id, type: 'line', a: pts[0], b: c };
+      if (pts.length === 2) return (arcCenter ? arcCSE(pts[0], pts[1], c) : arc3(pts[0], pts[1], c)) ?? { id, type: 'line', a: pts[1], b: c };
+      return null;
     case 'dim':
     case 'adim':
       if (pts.length === 1) return { id, type: 'line', a: pts[0], b: c };
@@ -463,6 +723,26 @@ function draw() {
     for (const e of doc.entities) if (selection.has(e.id)) drawPrims(entityPrims(translateEntity(e, d), doc.dimStyle), COLORS.prev, true);
     drawPrims([{ kind: 'seg', a: pts[0], b: cursor }], COLORS.prev, true);
   }
+  // 회전/대칭 미리보기
+  const ghost = (x: Xform) => {
+    for (const e of doc.entities) if (selection.has(e.id)) drawPrims(entityPrims(transformEntity(e, x), doc.dimStyle), COLORS.prev, true);
+  };
+  if (!picking && tool === 'rotate' && pts.length === 1) {
+    ghost(rotation(pts[0], Math.atan2(cursor.y - pts[0].y, cursor.x - pts[0].x)));
+    drawPrims([{ kind: 'seg', a: pts[0], b: cursor }], COLORS.prev, true);
+  }
+  if (!picking && tool === 'mirror' && (pts.length === 1 || mirrorAsk)) {
+    const b = mirrorAsk ? pts[1] : cursor;
+    if (dist(pts[0], b) > 1e-9) ghost(mirror(pts[0], b));
+    drawPrims([{ kind: 'seg', a: pts[0], b }], COLORS.prev, true);
+  }
+  if (tool === 'offset' && offsetTarget) {
+    drawPrims(entityPrims(offsetTarget, doc.dimStyle), COLORS.sel, true);
+    const o = offsetEntity(offsetTarget, offsetDist, rawCursor);
+    if (o) drawPrims(entityPrims(o, doc.dimStyle), COLORS.prev);
+  }
+  if (tool === 'offset' && offsetAsk && pts.length === 1) drawPrims([{ kind: 'seg', a: pts[0], b: cursor }], COLORS.prev, true);
+  if (filletFirst) drawPrims(entityPrims(filletFirst.e, doc.dimStyle), COLORS.sel, true);
   const pv = previewEntity();
   if (pv) drawPrims(entityPrims(pv, doc.dimStyle), COLORS.prev);
   if (pickedCircle) drawPrims(entityPrims(pickedCircle, doc.dimStyle), COLORS.sel, true);
@@ -514,13 +794,14 @@ function draw() {
     ctx.strokeStyle = 'rgba(255,255,255,0.75)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    const L = tool === 'select' ? 8 : 22;
+    const box = tool === 'select' || objPickMode();
+    const L = box ? 8 : 22;
     ctx.moveTo(s.x - L, s.y + 0.5);
     ctx.lineTo(s.x + L, s.y + 0.5);
     ctx.moveTo(s.x + 0.5, s.y - L);
     ctx.lineTo(s.x + 0.5, s.y + L);
     ctx.stroke();
-    if (tool === 'select') ctx.strokeRect(s.x - 4, s.y - 4, 8, 8);
+    if (box) ctx.strokeRect(s.x - 4, s.y - 4, 8, 8);
   }
   updateDyn();
 }
@@ -528,7 +809,7 @@ function draw() {
 /** 커서 옆 길이/각도 표시 */
 function updateDyn() {
   const last = pts[pts.length - 1];
-  if (!mouseScreen || !last || !['line', 'polyline', 'rect', 'circle', 'move', 'copy'].includes(tool)) {
+  if (!mouseScreen || !last || picking || mirrorAsk || !['line', 'polyline', 'rect', 'circle', 'move', 'copy', 'rotate', 'mirror', 'offset'].includes(tool)) {
     dyn.style.display = 'none';
     return;
   }
@@ -577,6 +858,7 @@ function renderProps() {
         <b>사용법</b><br/>
         · 마우스: 휠 확대/축소, 가운데 버튼 드래그 화면 이동<br/>
         · 터치패드: 두 손가락 쓸기 화면 이동, 벌리기/오므리기 확대/축소<br/>
+        · 명령: AutoCAD 처럼 명령어를 치고 Space/Enter (예: <kbd>L</kbd> Space). 한글 자판 상태여도 돼요<br/>
         · Enter/Space: 입력 확정, 명령 끝내기, 명령이 없으면 마지막 명령 다시 실행<br/>
         · 오른쪽 클릭: 명령 끝내기, Esc: 취소<br/>
         · 그리면서 숫자를 치면 길이로 입력돼요 (예: <kbd>100</kbd> Enter)<br/>
@@ -585,7 +867,10 @@ function renderProps() {
         <b>3D</b><br/>
         · 사각형/원/닫힌 연속선을 선택하고 <b>높이</b>를 입력하면 돌출돼요. 위의 <b>2D+3D</b>나 <b>3D</b>로 확인하세요.<br/><br/>
         <b>단축키</b><br/>
-        L 선 · P 연속선 · R 사각형 · C 원 · T 글자 · D 치수 · A 정렬치수 · M 이동 · O 복사 · Z 전체보기 · Del 삭제
+        <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
+        <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름<br/>
+        <b>수정</b> M 이동 · CO 복사 · RO 회전 · MI 대칭 · O 간격띄우기 · TR 자르기 · EX 연장 · F 모깎기 · X 분해 · J 결합 · E 삭제<br/>
+        <b>보기</b> Z 전체보기
       </div>`;
     return;
   }
@@ -607,6 +892,11 @@ function renderProps() {
         num('rx', 'X', Math.min(e.a.x, e.b.x)); num('ry', 'Y', Math.min(e.a.y, e.b.y));
         num('rw', '가로', Math.abs(e.b.x - e.a.x)); num('rh', '세로', Math.abs(e.b.y - e.a.y));
         break;
+      case 'arc':
+        title = '호';
+        num('c.x', '중심 X', e.c.x); num('c.y', '중심 Y', e.c.y); num('r', '반지름', e.r);
+        num('a0d', '시작각(°)', (e.a0 * 180) / Math.PI); num('a1d', '끝각(°)', (e.a1 * 180) / Math.PI);
+        break;
       case 'circle':
         title = '원';
         num('c.x', '중심 X', e.c.x); num('c.y', '중심 Y', e.c.y); num('r', '반지름', e.r); num('dia', '지름', e.r * 2);
@@ -618,7 +908,7 @@ function renderProps() {
       case 'text':
         title = '글자';
         fields.push(`<div class="field"><label>내용</label><input data-k="text" value="${e.text.replace(/"/g, '&quot;')}"/></div>`);
-        num('size', '크기', e.size); num('p.x', 'X', e.p.x); num('p.y', 'Y', e.p.y);
+        num('size', '크기', e.size); num('p.x', 'X', e.p.x); num('p.y', 'Y', e.p.y); num('angd', '각도(°)', ((e.angle ?? 0) * 180) / Math.PI);
         break;
       case 'dim':
         title = { horizontal: '수평 치수', vertical: '수직 치수', aligned: '정렬 치수' }[e.kind];
@@ -668,8 +958,14 @@ function applyProp(key: string, input: HTMLInputElement) {
       if (key === 'r' && v > 0) e.r = v;
       else if (key === 'dia' && v > 0) e.r = v / 2;
       else setPath(e, key, v);
+    } else if (e.type === 'arc') {
+      if (key === 'r' && v > 0) e.r = v;
+      else if (key === 'a0d') e.a0 = (v * Math.PI) / 180;
+      else if (key === 'a1d') e.a1 = (v * Math.PI) / 180;
+      else setPath(e, key, v);
     } else if (e.type === 'text') {
       if (key === 'size' && v > 0) e.size = v;
+      else if (key === 'angd') e.angle = (v * Math.PI) / 180;
       else setPath(e, key, v);
     }
   });
@@ -864,10 +1160,16 @@ canvas.addEventListener('pointerdown', (ev) => {
   }
   if (ev.button !== 0) return;
   updateCursor(s);
-  if (tool === 'select') {
+  if (tool === 'select' || picking) {
     const tol = 6 / view.scale;
     const hit = [...doc.entities].reverse().find((e) => hitTest(e, rawCursor, tol, doc.dimStyle));
-    if (hit) {
+    if (hit && picking) {
+      // 명령 중 객체 고르기: 클릭하면 추가, Shift+클릭은 빼기
+      if (ev.shiftKey) selection.delete(hit.id);
+      else selection.add(hit.id);
+      updatePrompt();
+      draw();
+    } else if (hit) {
       if (ev.shiftKey || ev.ctrlKey) {
         if (selection.has(hit.id)) selection.delete(hit.id);
         else selection.add(hit.id);
@@ -878,7 +1180,7 @@ canvas.addEventListener('pointerdown', (ev) => {
       renderProps();
       draw();
     } else {
-      if (!ev.shiftKey && !ev.ctrlKey) selection.clear();
+      if (!picking && !ev.shiftKey && !ev.ctrlKey) selection.clear();
       boxStart = { s, w: rawCursor };
       renderProps();
     }
@@ -928,6 +1230,7 @@ function endPointer(ev: PointerEvent) {
       for (const e of doc.entities) if (boxSelect(e, box, windowMode, doc.dimStyle)) selection.add(e.id);
     }
     boxStart = null;
+    if (picking) updatePrompt();
     renderProps();
     draw();
   }
@@ -1016,16 +1319,11 @@ window.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') return cancel();
   if (isEnter) { ev.preventDefault(); return finishCommand(); }
   if (ev.key === 'Delete' || ev.key === 'Backspace') return deleteSelection();
-  // 숫자·좌표 문자는 명령줄로
-  if (/^[\d@.,<\-]$/.test(ev.key)) {
+  // 명령어·숫자·좌표 글자는 명령줄로 (AutoCAD 처럼 치고 Space/Enter). 한글 입력 상태도 받음
+  if (/^[a-zA-Z\d@.,<\-\u3131-\u3163]$/.test(ev.key) || ev.key === 'Process') {
     cmd.focus();
     return; // 기본 동작으로 글자가 입력됨
   }
-  const keys: Record<string, Tool> = { l: 'line', p: 'polyline', r: 'rect', c: 'circle', t: 'text', d: 'dim', a: 'adim', m: 'move', o: 'copy' };
-  const k = ev.key.toLowerCase();
-  if (tool === 'polyline' && k === 'c' && pts.length >= 3) return finishPolyline(true);
-  if (keys[k]) return setTool(keys[k]);
-  if (k === 'z') return fitView();
 });
 window.addEventListener('keyup', (ev) => {
   if (ev.key === 'Shift') {

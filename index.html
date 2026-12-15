@@ -41,19 +41,28 @@
       <nav id="tools">
         <button data-tool="select" title="선택 (Esc)">⬚<span>선택</span></button>
         <button data-tool="line" title="선 (L)">╱<span>선</span></button>
-        <button data-tool="polyline" title="연속선 (P)">⌇<span>연속선</span></button>
-        <button data-tool="rect" title="사각형 (R)">▭<span>사각형</span></button>
+        <button data-tool="polyline" title="연속선 (PL)">⌇<span>연속선</span></button>
+        <button data-tool="rect" title="사각형 (REC)">▭<span>사각형</span></button>
         <button data-tool="circle" title="원 (C)">◯<span>원</span></button>
+        <button data-tool="arc" title="호 (A): 세 점, C 입력 시 중심부터">◠<span>호</span></button>
         <button data-tool="text" title="글자 (T)">A<span>글자</span></button>
         <hr />
-        <button data-tool="dim" title="선형 치수 (D)">↔<span>치수</span></button>
-        <button data-tool="adim" title="정렬 치수 (A)">⤢<span>정렬치수</span></button>
-        <button data-tool="rdim" title="반지름 치수">R<span>반지름</span></button>
-        <button data-tool="ddim" title="지름 치수">Ø<span>지름</span></button>
+        <button data-tool="dim" title="선형 치수 (D, DLI)">↔<span>치수</span></button>
+        <button data-tool="adim" title="정렬 치수 (DAL)">⤢<span>정렬치수</span></button>
+        <button data-tool="rdim" title="반지름 치수 (DRA)">R<span>반지름</span></button>
+        <button data-tool="ddim" title="지름 치수 (DDI)">Ø<span>지름</span></button>
         <hr />
         <button data-tool="move" title="이동 (M)">✥<span>이동</span></button>
-        <button data-tool="copy" title="복사 (O)">⧉<span>복사</span></button>
-        <button data-act="delete" title="삭제 (Delete)">✕<span>삭제</span></button>
+        <button data-tool="copy" title="복사 (CO)">⧉<span>복사</span></button>
+        <button data-tool="rotate" title="회전 (RO)">⟲<span>회전</span></button>
+        <button data-tool="mirror" title="대칭 (MI)">⇋<span>대칭</span></button>
+        <button data-tool="offset" title="간격띄우기 (O)">⫽<span>간격띄우기</span></button>
+        <button data-tool="trim" title="자르기 (TR)">✂<span>자르기</span></button>
+        <button data-tool="extend" title="연장 (EX)">⇥<span>연장</span></button>
+        <button data-tool="fillet" title="모깎기 (F)">◜<span>모깎기</span></button>
+        <button data-tool="explode" title="분해 (X)">⁂<span>분해</span></button>
+        <button data-tool="join" title="결합 (J)">⊶<span>결합</span></button>
+        <button data-act="delete" title="삭제 (E, Delete)">✕<span>삭제</span></button>
       </nav>
       <main id="views">
         <div id="view2d"><canvas id="canvas" tabindex="0"></canvas><div id="dyn"></div></div>

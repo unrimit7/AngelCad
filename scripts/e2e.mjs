@@ -33,15 +33,15 @@ try {
 
   // 사각형: 좌표 입력
   await cv.click();
-  await page.keyboard.press('r');
+  await type('rec');
   await type('0,0');
   await type('80,40');
   // 원: 중심 클릭 + 반지름 입력
-  await page.keyboard.press('c');
+  await type('c');
   await type('120,20');
   await type('15');
   // 선: 길이 입력
-  await page.keyboard.press('l');
+  await type('l');
   await type('0,60');
   await type('@100,0');
   await page.keyboard.press('Escape');
@@ -49,7 +49,7 @@ try {
   await page.click('[data-act="fit"]');
 
   // 치수: 사각형 아래쪽 끝점 스냅
-  await page.keyboard.press('d');
+  await type('d');
   await click(0.3, 0.3);
   await click(79.7, 0.2);
   await click(40, -15);
@@ -96,8 +96,7 @@ try {
   await cv.click();
   await page.keyboard.press('Escape');
   const prompt = () => page.locator('#prompt').textContent();
-  await page.keyboard.press('l');
-  await page.keyboard.type('0,-40 @30,0 ');
+  await page.keyboard.type('l 0,-40 @30,0 ');
   if ((await count()) !== 6) fail('Space 좌표 확정 ' + (await count()));
   await page.keyboard.press(' ');
   if (!(await prompt()).startsWith('선택')) fail('Space 명령 끝내기: ' + (await prompt()));
@@ -106,7 +105,7 @@ try {
   await page.keyboard.press('Escape');
   // 글자 내용에서는 Space 가 띄어쓰기
   await page.click('[data-act="fit"]');
-  await page.keyboard.press('t');
+  await type('t');
   await click(40, 20);
   await page.keyboard.type('A B');
   await page.keyboard.press('Enter');
@@ -126,6 +125,69 @@ try {
   // 새로고침 후 자동 저장 복원
   await page.reload();
   if ((await count()) !== 7) fail('자동 저장 복원 실패');
+
+  // ---- 편집 명령 ----
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  const ents = () => page.evaluate(() => window.__mycad.doc.entities);
+  const last = () => page.evaluate(() => window.__mycad.doc.entities.at(-1));
+  await cv.click();
+  await type('rec'); await type('0,0'); await type('100,50');
+  await type('l'); await type('0,-20'); await type('@100,0'); await page.keyboard.press('Escape');
+  await type('l'); await type('50,-40'); await type('@0,30'); await page.keyboard.press('Escape');
+  await type('z');
+  // 모깎기: R 10, P(연속선 전체) → 사각형 모서리 4개
+  await type('f'); await type('r'); await type('10'); await type('p');
+  await click(50, 50);
+  let e0 = (await ents())[0];
+  if (e0.type !== 'polyline' || e0.pts.length !== 8 || !e0.closed) fail('모깎기 연속선 ' + JSON.stringify(e0));
+  // 간격띄우기 5, 바깥쪽
+  await type('o'); await type('5');
+  await click(50, 50); await click(50, 53);
+  await page.keyboard.press('Escape');
+  const off = await last();
+  if (off.type !== 'polyline' || Math.max(...off.pts.map((p) => p.y)) < 54.9) fail('간격띄우기 ' + JSON.stringify(off));
+  // 자르기: 가로선의 오른쪽(세로선 너머)을 자름
+  await type('tr');
+  await click(80, -20);
+  await page.keyboard.press('Escape');
+  const hl = (await ents()).find((e) => e.type === 'line' && Math.abs(e.a.y + 20) < 1e-6);
+  if (!hl || Math.abs(Math.max(hl.a.x, hl.b.x) - 50) > 1e-6) fail('자르기 ' + JSON.stringify(hl));
+  // 연장: 세로선 위쪽 끝을 가장 가까운 경계(간격띄우기한 바깥 윤곽 y=-5)까지
+  await type('ex');
+  await click(50, -11);
+  await page.keyboard.press('Escape');
+  const vl = (await ents()).find((e) => e.type === 'line' && Math.abs(e.a.x - 50) < 1e-6 && Math.abs(e.b.x - 50) < 1e-6);
+  if (!vl || Math.abs(Math.max(vl.a.y, vl.b.y) + 5) > 1e-6) fail('연장 ' + JSON.stringify(vl));
+  // 회전: 미리 고르고 RO, 기준점, 90
+  await click(50, -30);
+  await type('ro'); await type('50,-40'); await type('90');
+  const vr = (await ents()).find((e) => e.id === vl.id);
+  if (Math.abs(vr.b.x - 15) > 1e-6 || Math.abs(vr.b.y + 40) > 1e-6) fail('회전 ' + JSON.stringify(vr));
+  // 대칭: 명령 먼저 → 객체 고르고 Enter → 두 점 → Enter(원본 유지)
+  const n0 = (await ents()).length;
+  await type('mi'); await click(30, -40); await page.keyboard.press('Enter');
+  await type('0,-60'); await type('100,-60'); await page.keyboard.press('Enter');
+  const mr = await last();
+  if ((await ents()).length !== n0 + 1 || Math.abs(mr.a.y + 80) > 1e-6) fail('대칭 ' + JSON.stringify(mr));
+  // 분해 후 결합
+  await click(50, 50);
+  await type('x');
+  if ((await ents()).length !== n0 + 8) fail('분해 ' + (await ents()).length);
+  await page.mouse.move(...Object.values(await at(-3, 53)));
+  await page.mouse.down();
+  await page.mouse.move(...Object.values(await at(103, -3)), { steps: 5 });
+  await page.mouse.up();
+  await type('j');
+  const jn = await last();
+  if (jn.type !== 'polyline' || !jn.closed || jn.pts.length !== 8) fail('결합 ' + JSON.stringify(jn));
+  // 호: 세 점
+  await type('a'); await type('120,0'); await type('130,10'); await type('140,0');
+  const ar = await last();
+  if (ar.type !== 'arc' || Math.abs(ar.r - 10) > 1e-6) fail('호 ' + JSON.stringify(ar));
+  await type('z');
+  await page.screenshot({ path: 'scripts/shot-edit.png' });
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {
