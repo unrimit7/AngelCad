@@ -77,7 +77,7 @@ try {
   await page.keyboard.press('Control+y');
   await page.screenshot({ path: 'scripts/shot-2d.png' });
 
-  // 3D 분할 보기
+  // 2D+3D 보기
   await page.click('[data-view="split"]');
   await page.waitForSelector('#view3d canvas');
   await page.waitForTimeout(800);
