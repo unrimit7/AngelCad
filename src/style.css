@@ -1,0 +1,100 @@
+:root {
+  --bg: #1e2229;
+  --panel: #262b33;
+  --panel2: #2e343d;
+  --line: #3a414c;
+  --text: #dfe4ea;
+  --muted: #8d97a5;
+  --accent: #4ea1ff;
+  font-family: 'Pretendard', 'Malgun Gothic', system-ui, sans-serif;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+button {
+  font: inherit; color: var(--text); background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 5px; padding: 4px 9px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+input, select {
+  font: inherit; color: var(--text); background: #1a1e24; border: 1px solid var(--line);
+  border-radius: 4px; padding: 3px 6px; min-width: 0;
+}
+#app {
+  display: grid; height: 100%;
+  grid-template-columns: 64px 1fr 230px;
+  grid-template-rows: 42px 1fr 34px;
+  grid-template-areas: 'top top top' 'tools views props' 'status status status';
+}
+#topbar {
+  grid-area: top; display: flex; align-items: center; gap: 14px; padding: 0 10px;
+  background: var(--panel); border-bottom: 1px solid var(--line); overflow-x: auto;
+}
+.brand { font-weight: 700; color: var(--accent); letter-spacing: 0.5px; }
+.group { display: flex; gap: 4px; align-items: center; }
+.seg button { border-radius: 0; }
+.seg button:first-child { border-radius: 5px 0 0 5px; }
+.seg button:last-child { border-radius: 0 5px 5px 0; }
+.dropdown { position: relative; }
+.dropdown .menu {
+  display: none; position: fixed; z-index: 10; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; padding: 4px; flex-direction: column; gap: 2px; min-width: 150px;
+}
+.dropdown.open .menu { display: flex; }
+.dropdown .menu button { text-align: left; border: none; background: transparent; }
+.dropdown .menu button:hover { background: var(--panel2); }
+#tools {
+  grid-area: tools; display: flex; flex-direction: column; gap: 3px; padding: 6px 5px;
+  background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto;
+}
+#tools button { display: flex; flex-direction: column; align-items: center; padding: 4px 0; font-size: 17px; line-height: 1.1; }
+#tools button span { font-size: 10px; margin-top: 2px; }
+#tools hr { width: 100%; border: none; border-top: 1px solid var(--line); margin: 3px 0; }
+#views { grid-area: views; display: flex; min-width: 0; min-height: 0; }
+#view2d, #view3d { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+#view3d { border-left: 1px solid var(--line); }
+#view3d canvas { display: block; }
+#views [hidden] { display: none; }
+#canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: none; outline: none; }
+#dyn {
+  position: absolute; pointer-events: none; background: rgba(20, 24, 30, 0.85); border: 1px solid var(--line);
+  padding: 2px 6px; border-radius: 4px; font-size: 12px; white-space: nowrap; display: none;
+}
+.hint3d { position: absolute; left: 8px; bottom: 6px; color: var(--muted); font-size: 11px; pointer-events: none; }
+#props { grid-area: props; background: var(--panel); border-left: 1px solid var(--line); padding: 10px; overflow-y: auto; }
+#props h4 { margin: 0 0 8px; font-size: 13px; }
+#props .muted { color: var(--muted); line-height: 1.6; }
+#props .field { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 6px; margin-bottom: 6px; }
+#props .field label { color: var(--muted); }
+#props .sec { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+#props kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+#statusbar {
+  grid-area: status; display: flex; align-items: center; gap: 10px; padding: 0 8px;
+  background: var(--panel); border-top: 1px solid var(--line);
+}
+#cmdline { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+#prompt { color: var(--accent); white-space: nowrap; }
+#cmd { flex: 1; }
+#toggles { display: flex; gap: 4px; align-items: center; }
+#toggles button { padding: 2px 7px; font-size: 12px; }
+#coords { color: var(--muted); min-width: 130px; text-align: right; font-variant-numeric: tabular-nums; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; }
+dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+dialog h3 { margin-top: 0; }
+dialog label { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; align-items: center; }
+dialog input { width: 90px; }
+dialog .row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+#toast {
+  position: fixed; left: 50%; top: 52px; transform: translateX(-50%); background: var(--panel2);
+  border: 1px solid var(--accent); padding: 6px 14px; border-radius: 6px; z-index: 20; transition: opacity 0.3s;
+}
+@media (max-width: 760px) {
+  #app { grid-template-columns: 52px 1fr; grid-template-areas: 'top top' 'tools views' 'status status'; }
+  #props { display: none; }
+  #tools button span { display: none; }
+  #coords { display: none; }
+}

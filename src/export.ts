@@ -1,0 +1,142 @@
+import type { CadDoc } from './model';
+import { docBBox, entityPrims, type Prim } from './geom';
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const n = (v: number) => (Math.round(v * 1000) / 1000).toString();
+
+/** SVG 내보내기 (1 단위 = 1 mm) */
+export function toSVG(doc: CadDoc): string {
+  const bb = docBBox(doc) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+  const m = 10;
+  const w = bb.maxX - bb.minX + m * 2;
+  const h = bb.maxY - bb.minY + m * 2;
+  // y 반전: svgY = maxY + m - y
+  const X = (x: number) => n(x - bb.minX + m);
+  const Y = (y: number) => n(bb.maxY + m - y);
+  const parts: string[] = [];
+  for (const e of doc.entities) {
+    for (const p of entityPrims(e, doc.dimStyle)) parts.push(primSVG(p, X, Y));
+  }
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${n(w)}mm" height="${n(h)}mm" viewBox="0 0 ${n(w)} ${n(h)}">`,
+    `<rect width="100%" height="100%" fill="white"/>`,
+    `<g fill="none" stroke="black" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round" font-family="sans-serif">`,
+    ...parts,
+    `</g>`,
+    `</svg>`,
+  ].join('\n');
+}
+
+function primSVG(p: Prim, X: (v: number) => string, Y: (v: number) => string): string {
+  switch (p.kind) {
+    case 'seg':
+      return `<line x1="${X(p.a.x)}" y1="${Y(p.a.y)}" x2="${X(p.b.x)}" y2="${Y(p.b.y)}"/>`;
+    case 'circle':
+      return `<circle cx="${X(p.c.x)}" cy="${Y(p.c.y)}" r="${n(p.r)}"/>`;
+    case 'poly': {
+      const pts = p.pts.map((q) => `${X(q.x)},${Y(q.y)}`).join(' ');
+      const tag = p.closed ? 'polygon' : 'polyline';
+      return `<${tag} points="${pts}"${p.fill ? ' fill="black"' : ''}/>`;
+    }
+    case 'text': {
+      const deg = n((-p.angle * 180) / Math.PI);
+      const anchor = p.align === 'center' ? 'middle' : 'start';
+      return `<text x="${X(p.p.x)}" y="${Y(p.p.y)}" font-size="${n(p.size)}" text-anchor="${anchor}" fill="black" stroke="none" transform="rotate(${deg} ${X(p.p.x)} ${Y(p.p.y)})">${esc(p.text)}</text>`;
+    }
+  }
+}
+
+/** DXF 문자열에서 한글 등 비 ASCII 문자를 \U+XXXX 로 변환 */
+function dxfText(s: string): string {
+  let out = '';
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!;
+    out += c < 128 ? ch : `\\U+${c.toString(16).toUpperCase().padStart(4, '0')}`;
+  }
+  return out;
+}
+
+/** DXF (R12 ASCII) 내보내기. 치수는 선/글자로 분해해서 저장 */
+export function toDXF(doc: CadDoc): string {
+  const L: (string | number)[] = [];
+  const g = (code: number, v: string | number) => L.push(code, typeof v === 'number' ? n(v) : v);
+  g(0, 'SECTION');
+  g(2, 'HEADER');
+  g(9, '$ACADVER');
+  g(1, 'AC1009');
+  g(9, '$INSUNITS');
+  g(70, 4);
+  g(0, 'ENDSEC');
+  g(0, 'SECTION');
+  g(2, 'ENTITIES');
+  for (const e of doc.entities) {
+    const layer = e.type === 'dim' || e.type === 'rdim' ? 'DIM' : 'ZERO';
+    const lay = layer === 'ZERO' ? '0' : layer;
+    for (const p of entityPrims(e, doc.dimStyle)) {
+      if (p.kind === 'seg') {
+        g(0, 'LINE');
+        g(8, lay);
+        g(10, p.a.x);
+        g(20, p.a.y);
+        g(30, 0);
+        g(11, p.b.x);
+        g(21, p.b.y);
+        g(31, 0);
+      } else if (p.kind === 'circle') {
+        g(0, 'CIRCLE');
+        g(8, lay);
+        g(10, p.c.x);
+        g(20, p.c.y);
+        g(30, 0);
+        g(40, p.r);
+      } else if (p.kind === 'poly') {
+        if (p.fill && p.pts.length === 3) {
+          g(0, 'SOLID');
+          g(8, lay);
+          const pts = [p.pts[0], p.pts[1], p.pts[2], p.pts[2]];
+          pts.forEach((q, i) => {
+            g(10 + i, q.x);
+            g(20 + i, q.y);
+            g(30 + i, 0);
+          });
+          continue;
+        }
+        g(0, 'POLYLINE');
+        g(8, lay);
+        g(66, 1);
+        g(10, 0);
+        g(20, 0);
+        g(30, 0);
+        g(70, p.closed ? 1 : 0);
+        for (const q of p.pts) {
+          g(0, 'VERTEX');
+          g(8, lay);
+          g(10, q.x);
+          g(20, q.y);
+          g(30, 0);
+        }
+        g(0, 'SEQEND');
+        g(8, lay);
+      } else {
+        g(0, 'TEXT');
+        g(8, lay);
+        g(10, p.p.x);
+        g(20, p.p.y);
+        g(30, 0);
+        g(40, p.size);
+        g(1, dxfText(p.text));
+        g(50, (p.angle * 180) / Math.PI);
+        if (p.align === 'center') {
+          g(72, 1);
+          g(11, p.p.x);
+          g(21, p.p.y);
+          g(31, 0);
+        }
+      }
+    }
+  }
+  g(0, 'ENDSEC');
+  g(0, 'EOF');
+  return L.join('\r\n') + '\r\n';
+}

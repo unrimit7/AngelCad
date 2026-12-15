@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#1e2229" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <title>MyCAD</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar">
+        <span class="brand">MyCAD</span>
+        <div class="group">
+          <button data-act="new" title="새 도면">새로</button>
+          <button data-act="open" title="열기 (Ctrl+O)">열기</button>
+          <button data-act="save" title="저장 (Ctrl+S)">저장</button>
+          <div class="dropdown">
+            <button title="내보내기">내보내기 ▾</button>
+            <div class="menu">
+              <button data-act="export-png">PNG 이미지</button>
+              <button data-act="export-svg">SVG 벡터</button>
+              <button data-act="export-dxf">DXF (다른 CAD)</button>
+              <button data-act="export-stl">STL (3D 프린팅)</button>
+            </div>
+          </div>
+        </div>
+        <div class="group">
+          <button data-act="undo" title="실행취소 (Ctrl+Z)">↶</button>
+          <button data-act="redo" title="다시실행 (Ctrl+Y)">↷</button>
+          <button data-act="fit" title="전체 보기 (Z)">전체보기</button>
+          <button data-act="settings" title="치수 설정">치수 설정</button>
+        </div>
+        <div class="group seg" id="viewmode">
+          <button data-view="2d" class="on">2D</button>
+          <button data-view="split">분할</button>
+          <button data-view="3d">3D</button>
+        </div>
+        <input type="file" id="fileInput" accept=".mycad,.json" hidden />
+      </header>
+      <nav id="tools">
+        <button data-tool="select" title="선택 (Esc)">⬚<span>선택</span></button>
+        <button data-tool="line" title="선 (L)">╱<span>선</span></button>
+        <button data-tool="polyline" title="연속선 (P)">⌇<span>연속선</span></button>
+        <button data-tool="rect" title="사각형 (R)">▭<span>사각형</span></button>
+        <button data-tool="circle" title="원 (C)">◯<span>원</span></button>
+        <button data-tool="text" title="글자 (T)">A<span>글자</span></button>
+        <hr />
+        <button data-tool="dim" title="선형 치수 (D)">↔<span>치수</span></button>
+        <button data-tool="adim" title="정렬 치수 (A)">⤢<span>정렬치수</span></button>
+        <button data-tool="rdim" title="반지름 치수">R<span>반지름</span></button>
+        <button data-tool="ddim" title="지름 치수">Ø<span>지름</span></button>
+        <hr />
+        <button data-tool="move" title="이동 (M)">✥<span>이동</span></button>
+        <button data-tool="copy" title="복사 (O)">⧉<span>복사</span></button>
+        <button data-act="delete" title="삭제 (Delete)">✕<span>삭제</span></button>
+      </nav>
+      <main id="views">
+        <div id="view2d"><canvas id="canvas" tabindex="0"></canvas><div id="dyn"></div></div>
+        <div id="view3d" hidden><div class="hint3d">마우스 왼쪽: 회전 · 오른쪽: 이동 · 휠: 확대</div></div>
+      </main>
+      <aside id="props"></aside>
+      <footer id="statusbar">
+        <div id="cmdline">
+          <span id="prompt">명령:</span>
+          <input id="cmd" autocomplete="off" spellcheck="false" placeholder="좌표 100,50 · 상대 @100,50 · 길이<각도 100<30" />
+        </div>
+        <div id="toggles">
+          <span id="coords">0, 0</span>
+          <button data-toggle="grid" title="그리드 표시 (F7)">그리드</button>
+          <button data-toggle="gridSnap" title="그리드 스냅 (F9)">그리드스냅</button>
+          <button data-toggle="osnap" title="객체 스냅 (F3)">객체스냅</button>
+          <button data-toggle="ortho" title="직교 (F8, 또는 Shift 누른 채)">직교</button>
+        </div>
+      </footer>
+    </div>
+    <dialog id="settingsDlg">
+      <form method="dialog">
+        <h3>치수 설정</h3>
+        <label>글자 크기 (mm) <input name="textSize" type="number" step="0.5" min="0.5" /></label>
+        <label>화살표 크기 (mm) <input name="arrowSize" type="number" step="0.5" min="0.5" /></label>
+        <label>소수점 자리수 <input name="precision" type="number" step="1" min="0" max="4" /></label>
+        <div class="row"><button value="cancel">취소</button><button value="ok" class="primary">적용</button></div>
+      </form>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

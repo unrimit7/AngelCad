@@ -1,0 +1,378 @@
+import type { CadDoc, DimEnt, DimStyle, Entity, Pt, RadDimEnt } from './model';
+
+export const add = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y });
+export const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
+export const mul = (a: Pt, k: number): Pt => ({ x: a.x * k, y: a.y * k });
+export const dot = (a: Pt, b: Pt): number => a.x * b.x + a.y * b.y;
+export const len = (a: Pt): number => Math.hypot(a.x, a.y);
+export const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
+export const mid = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+export const perp = (a: Pt): Pt => ({ x: -a.y, y: a.x });
+export const norm = (a: Pt): Pt => {
+  const l = len(a);
+  return l < 1e-12 ? { x: 1, y: 0 } : { x: a.x / l, y: a.y / l };
+};
+export const polar = (c: Pt, r: number, ang: number): Pt => ({ x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang) });
+
+export function distToSeg(p: Pt, a: Pt, b: Pt): number {
+  const ab = sub(b, a);
+  const l2 = dot(ab, ab);
+  if (l2 < 1e-12) return dist(p, a);
+  const t = Math.max(0, Math.min(1, dot(sub(p, a), ab) / l2));
+  return dist(p, add(a, mul(ab, t)));
+}
+
+/** 두 선분의 교점 (선분 범위 안일 때만) */
+export function segIntersect(a1: Pt, a2: Pt, b1: Pt, b2: Pt): Pt | null {
+  const r = sub(a2, a1);
+  const s = sub(b2, b1);
+  const den = r.x * s.y - r.y * s.x;
+  if (Math.abs(den) < 1e-12) return null;
+  const q = sub(b1, a1);
+  const t = (q.x * s.y - q.y * s.x) / den;
+  const u = (q.x * r.y - q.y * r.x) / den;
+  if (t < -1e-9 || t > 1 + 1e-9 || u < -1e-9 || u > 1 + 1e-9) return null;
+  return add(a1, mul(r, t));
+}
+
+export function rectPts(a: Pt, b: Pt): Pt[] {
+  return [
+    { x: a.x, y: a.y },
+    { x: b.x, y: a.y },
+    { x: b.x, y: b.y },
+    { x: a.x, y: b.y },
+  ];
+}
+
+/** 선분 목록 (교점, 선택 상자 판정용) */
+export function segmentsOf(e: Entity): [Pt, Pt][] {
+  switch (e.type) {
+    case 'line':
+      return [[e.a, e.b]];
+    case 'rect': {
+      const p = rectPts(e.a, e.b);
+      return p.map((q, i) => [q, p[(i + 1) % 4]] as [Pt, Pt]);
+    }
+    case 'polyline': {
+      const out: [Pt, Pt][] = [];
+      for (let i = 0; i < e.pts.length - 1; i++) out.push([e.pts[i], e.pts[i + 1]]);
+      if (e.closed && e.pts.length > 2) out.push([e.pts[e.pts.length - 1], e.pts[0]]);
+      return out;
+    }
+    default:
+      return [];
+  }
+}
+
+// ---------- 치수 형식 ----------
+
+export function fmt(v: number, precision: number): string {
+  const s = v.toFixed(precision);
+  return s.includes('.') ? s.replace(/\.?0+$/, '') : s;
+}
+
+export function linearDimValue(d: DimEnt): number {
+  if (d.kind === 'horizontal') return Math.abs(d.b.x - d.a.x);
+  if (d.kind === 'vertical') return Math.abs(d.b.y - d.a.y);
+  return dist(d.a, d.b);
+}
+
+// ---------- 그리기 기본 요소 (화면, SVG, DXF 가 공통으로 사용) ----------
+
+export type Prim =
+  | { kind: 'seg'; a: Pt; b: Pt }
+  | { kind: 'circle'; c: Pt; r: number }
+  | { kind: 'poly'; pts: Pt[]; closed: boolean; fill?: boolean }
+  | { kind: 'text'; p: Pt; text: string; size: number; angle: number; align: 'left' | 'center' };
+
+function arrow(tip: Pt, dir: Pt, size: number): Prim {
+  // dir: 화살표가 가리키는 방향 (단위벡터)
+  const back = sub(tip, mul(dir, size));
+  const n = mul(perp(dir), size * 0.3);
+  return { kind: 'poly', pts: [tip, add(back, n), sub(back, n)], closed: true, fill: true };
+}
+
+/** 글자가 거꾸로 보이지 않게 각도를 -90°~90° 로 맞춤 */
+function readable(angle: number): number {
+  let a = Math.atan2(Math.sin(angle), Math.cos(angle));
+  if (a > Math.PI / 2 + 1e-9) a -= Math.PI;
+  if (a < -Math.PI / 2 - 1e-9) a += Math.PI;
+  return a;
+}
+
+export function linearDimPrims(d: DimEnt, st: DimStyle): Prim[] {
+  let p1: Pt, p2: Pt; // 치수선 양 끝
+  if (d.kind === 'horizontal') {
+    p1 = { x: d.a.x, y: d.pos.y };
+    p2 = { x: d.b.x, y: d.pos.y };
+  } else if (d.kind === 'vertical') {
+    p1 = { x: d.pos.x, y: d.a.y };
+    p2 = { x: d.pos.x, y: d.b.y };
+  } else {
+    const u = norm(sub(d.b, d.a));
+    const n = perp(u);
+    const off = dot(sub(d.pos, d.a), n);
+    p1 = add(d.a, mul(n, off));
+    p2 = add(d.b, mul(n, off));
+  }
+  const out: Prim[] = [];
+  const gap = st.arrowSize * 0.4;
+  const over = st.arrowSize * 0.6;
+  for (const [src, dp] of [
+    [d.a, p1],
+    [d.b, p2],
+  ] as [Pt, Pt][]) {
+    const v = sub(dp, src);
+    if (len(v) > gap) {
+      const u = norm(v);
+      out.push({ kind: 'seg', a: add(src, mul(u, gap)), b: add(dp, mul(u, over)) });
+    }
+  }
+  out.push({ kind: 'seg', a: p1, b: p2 });
+  const L = dist(p1, p2);
+  if (L > 1e-9) {
+    const u = norm(sub(p2, p1));
+    if (L > st.arrowSize * 2.2) {
+      out.push(arrow(p1, mul(u, -1), st.arrowSize));
+      out.push(arrow(p2, u, st.arrowSize));
+    } else {
+      // 공간이 좁으면 화살표를 바깥쪽에
+      out.push(arrow(p1, u, st.arrowSize));
+      out.push(arrow(p2, mul(u, -1), st.arrowSize));
+      out.push({ kind: 'seg', a: sub(p1, mul(u, st.arrowSize * 2)), b: p1 });
+      out.push({ kind: 'seg', a: p2, b: add(p2, mul(u, st.arrowSize * 2)) });
+    }
+    const ang = readable(Math.atan2(u.y, u.x));
+    const up = perp({ x: Math.cos(ang), y: Math.sin(ang) });
+    out.push({
+      kind: 'text',
+      p: add(mid(p1, p2), mul(up, st.textSize * 0.35)),
+      text: fmt(linearDimValue(d), st.precision),
+      size: st.textSize,
+      angle: ang,
+      align: 'center',
+    });
+  }
+  return out;
+}
+
+export function radDimPrims(d: RadDimEnt, st: DimStyle): Prim[] {
+  const u = { x: Math.cos(d.angle), y: Math.sin(d.angle) };
+  const p = add(d.c, mul(u, d.r));
+  const start = d.kind === 'radius' ? d.c : sub(d.c, mul(u, d.r));
+  const out: Prim[] = [{ kind: 'seg', a: start, b: p }, arrow(p, u, st.arrowSize)];
+  if (d.kind === 'diameter') out.push(arrow(start, mul(u, -1), st.arrowSize));
+  const ang = readable(d.angle);
+  const up = perp({ x: Math.cos(ang), y: Math.sin(ang) });
+  const label = d.kind === 'radius' ? `R${fmt(d.r, st.precision)}` : `Ø${fmt(d.r * 2, st.precision)}`;
+  const tp = d.kind === 'radius' ? mid(d.c, p) : add(d.c, mul(u, d.r * 0.5));
+  out.push({ kind: 'text', p: add(tp, mul(up, st.textSize * 0.35)), text: label, size: st.textSize, angle: ang, align: 'center' });
+  return out;
+}
+
+export function entityPrims(e: Entity, st: DimStyle): Prim[] {
+  switch (e.type) {
+    case 'line':
+      return [{ kind: 'seg', a: e.a, b: e.b }];
+    case 'rect':
+      return [{ kind: 'poly', pts: rectPts(e.a, e.b), closed: true }];
+    case 'polyline':
+      return [{ kind: 'poly', pts: e.pts, closed: e.closed }];
+    case 'circle':
+      return [{ kind: 'circle', c: e.c, r: e.r }];
+    case 'text':
+      return [{ kind: 'text', p: e.p, text: e.text, size: e.size, angle: 0, align: 'left' }];
+    case 'dim':
+      return linearDimPrims(e, st);
+    case 'rdim':
+      return radDimPrims(e, st);
+  }
+}
+
+// ---------- 경계 상자 ----------
+
+export interface BBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+export function primsBBox(prims: Prim[]): BBox | null {
+  let b: BBox | null = null;
+  const addPt = (p: Pt) => {
+    if (!b) b = { minX: p.x, minY: p.y, maxX: p.x, maxY: p.y };
+    else {
+      b.minX = Math.min(b.minX, p.x);
+      b.minY = Math.min(b.minY, p.y);
+      b.maxX = Math.max(b.maxX, p.x);
+      b.maxY = Math.max(b.maxY, p.y);
+    }
+  };
+  for (const p of prims) {
+    if (p.kind === 'seg') {
+      addPt(p.a);
+      addPt(p.b);
+    } else if (p.kind === 'circle') {
+      addPt({ x: p.c.x - p.r, y: p.c.y - p.r });
+      addPt({ x: p.c.x + p.r, y: p.c.y + p.r });
+    } else if (p.kind === 'poly') p.pts.forEach(addPt);
+    else {
+      // 글자 대략 크기
+      const w = p.text.length * p.size * 0.6;
+      const x0 = p.align === 'center' ? p.p.x - w / 2 : p.p.x;
+      addPt({ x: x0, y: p.p.y });
+      addPt({ x: x0 + w, y: p.p.y + p.size });
+    }
+  }
+  return b;
+}
+
+export function entityBBox(e: Entity, st: DimStyle): BBox | null {
+  return primsBBox(entityPrims(e, st));
+}
+
+export function docBBox(doc: CadDoc): BBox | null {
+  return primsBBox(doc.entities.flatMap((e) => entityPrims(e, doc.dimStyle)));
+}
+
+// ---------- 선택 판정 ----------
+
+export function hitTest(e: Entity, p: Pt, tol: number, st: DimStyle): boolean {
+  for (const pr of entityPrims(e, st)) {
+    if (pr.kind === 'seg' && distToSeg(p, pr.a, pr.b) <= tol) return true;
+    if (pr.kind === 'circle' && Math.abs(dist(p, pr.c) - pr.r) <= tol) return true;
+    if (pr.kind === 'poly') {
+      const n = pr.pts.length;
+      for (let i = 0; i < n - (pr.closed ? 0 : 1); i++) {
+        if (distToSeg(p, pr.pts[i], pr.pts[(i + 1) % n]) <= tol) return true;
+      }
+    }
+    if (pr.kind === 'text') {
+      const bb = primsBBox([pr])!;
+      if (p.x >= bb.minX - tol && p.x <= bb.maxX + tol && p.y >= bb.minY - tol && p.y <= bb.maxY + tol) return true;
+    }
+  }
+  return false;
+}
+
+/** window=true: 상자 안에 완전히 들어간 것만, false: 걸치기만 해도 선택 */
+export function boxSelect(e: Entity, box: BBox, window: boolean, st: DimStyle): boolean {
+  const bb = entityBBox(e, st);
+  if (!bb) return false;
+  const inside = bb.minX >= box.minX && bb.maxX <= box.maxX && bb.minY >= box.minY && bb.maxY <= box.maxY;
+  if (window) return inside;
+  const overlap = bb.maxX >= box.minX && bb.minX <= box.maxX && bb.maxY >= box.minY && bb.minY <= box.maxY;
+  return overlap;
+}
+
+// ---------- 객체 스냅 ----------
+
+export type SnapKind = 'end' | 'mid' | 'center' | 'quad' | 'int' | 'grid';
+export interface SnapPt {
+  p: Pt;
+  kind: SnapKind;
+}
+
+export function snapPoints(e: Entity): SnapPt[] {
+  const out: SnapPt[] = [];
+  const segs = segmentsOf(e);
+  for (const [a, b] of segs) {
+    out.push({ p: a, kind: 'end' }, { p: b, kind: 'end' }, { p: mid(a, b), kind: 'mid' });
+  }
+  if (e.type === 'rect') out.push({ p: mid(e.a, e.b), kind: 'center' });
+  if (e.type === 'circle') {
+    out.push({ p: e.c, kind: 'center' });
+    for (let k = 0; k < 4; k++) out.push({ p: polar(e.c, e.r, (k * Math.PI) / 2), kind: 'quad' });
+  }
+  if (e.type === 'text') out.push({ p: e.p, kind: 'end' });
+  return out;
+}
+
+export function intersections(ents: Entity[]): Pt[] {
+  const segs = ents.flatMap(segmentsOf);
+  const out: Pt[] = [];
+  if (segs.length > 400) return out; // 너무 많으면 성능상 생략
+  for (let i = 0; i < segs.length; i++) {
+    for (let j = i + 1; j < segs.length; j++) {
+      const p = segIntersect(segs[i][0], segs[i][1], segs[j][0], segs[j][1]);
+      if (p) out.push(p);
+    }
+  }
+  return out;
+}
+
+export function findSnap(ents: Entity[], p: Pt, tol: number): SnapPt | null {
+  let best: SnapPt | null = null;
+  let bestD = tol;
+  const consider = (s: SnapPt) => {
+    const d = dist(s.p, p);
+    if (d <= bestD) {
+      bestD = d;
+      best = s;
+    }
+  };
+  for (const e of ents) snapPoints(e).forEach(consider);
+  for (const q of intersections(ents)) consider({ p: q, kind: 'int' });
+  return best;
+}
+
+// ---------- 변형 ----------
+
+export function translateEntity(e: Entity, d: Pt): Entity {
+  const t = (p: Pt) => add(p, d);
+  switch (e.type) {
+    case 'line':
+    case 'rect':
+      return { ...e, a: t(e.a), b: t(e.b) };
+    case 'polyline':
+      return { ...e, pts: e.pts.map(t) };
+    case 'circle':
+      return { ...e, c: t(e.c) };
+    case 'text':
+      return { ...e, p: t(e.p) };
+    case 'dim':
+      return { ...e, a: t(e.a), b: t(e.b), pos: t(e.pos) };
+    case 'rdim':
+      return { ...e, c: t(e.c) };
+  }
+}
+
+/**
+ * 명령줄 좌표 입력 해석
+ *  "100,50"   절대 좌표
+ *  "@100,50"  직전 점 기준 상대 좌표
+ *  "100<30"   직전 점 기준 길이<각도(도)  ("@" 생략 가능)
+ *  "100"      직전 점에서 커서 방향으로 길이
+ */
+export function parseCoord(input: string, last: Pt | null, cursor: Pt): Pt | null {
+  const s = input.trim().replace(/\s+/g, '');
+  if (!s) return null;
+  const rel = s.startsWith('@');
+  const body = rel ? s.slice(1) : s;
+  const num = (v: string) => (/^[-+]?(\d+\.?\d*|\.\d+)$/.test(v) ? parseFloat(v) : NaN);
+  if (body.includes('<')) {
+    const [l, a] = body.split('<').map(num);
+    if (isNaN(l) || isNaN(a)) return null;
+    return polar(last ?? { x: 0, y: 0 }, l, (a * Math.PI) / 180);
+  }
+  if (body.includes(',')) {
+    const [x, y] = body.split(',').map(num);
+    if (isNaN(x) || isNaN(y)) return null;
+    return rel && last ? { x: last.x + x, y: last.y + y } : rel ? { x, y } : { x, y };
+  }
+  const l = num(body);
+  if (isNaN(l)) return null;
+  if (!last) return null;
+  const dir = norm(sub(cursor, last));
+  return add(last, mul(dir, l));
+}
+
+/** 직교 모드: 직전 점 기준 수평/수직 중 가까운 쪽으로 */
+export function ortho(last: Pt, p: Pt): Pt {
+  return Math.abs(p.x - last.x) >= Math.abs(p.y - last.y) ? { x: p.x, y: last.y } : { x: last.x, y: p.y };
+}
+
+export function snapToGrid(p: Pt, step: number): Pt {
+  return { x: Math.round(p.x / step) * step, y: Math.round(p.y / step) * step };
+}

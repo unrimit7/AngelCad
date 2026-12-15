@@ -1,0 +1,1106 @@
+import './style.css';
+import { cloneEntity, isClosedShape, newDoc, newId, parseDoc, type CadDoc, type Entity, type Pt } from './model';
+import {
+  boxSelect, dist, docBBox, entityPrims, findSnap, fmt, hitTest, mid, ortho, parseCoord,
+  snapToGrid, sub, translateEntity, type BBox, type Prim, type SnapPt,
+} from './geom';
+import { toDXF, toSVG } from './export';
+import type { View3D } from './view3d';
+
+type Tool = 'select' | 'line' | 'polyline' | 'rect' | 'circle' | 'text' | 'dim' | 'adim' | 'rdim' | 'ddim' | 'move' | 'copy';
+
+const TOOL_NAMES: Record<Tool, string> = {
+  select: '선택', line: '선', polyline: '연속선', rect: '사각형', circle: '원', text: '글자',
+  dim: '선형 치수', adim: '정렬 치수', rdim: '반지름 치수', ddim: '지름 치수', move: '이동', copy: '복사',
+};
+
+const AUTOSAVE_KEY = 'mycad.autosave.v1';
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
+
+// ---------------- 상태 ----------------
+let doc: CadDoc = loadAutosave() ?? newDoc();
+let selection = new Set<string>();
+let tool: Tool = 'select';
+let pts: Pt[] = []; // 현재 명령에서 찍은 점들
+let pickedCircle: Entity | null = null;
+const view = { cx: 0, cy: 0, scale: 3 }; // scale: 화면 px / mm
+const toggles = { grid: true, gridSnap: false, osnap: true, ortho: false };
+let cursor: Pt = { x: 0, y: 0 }; // 스냅 적용된 커서 (world)
+let rawCursor: Pt = { x: 0, y: 0 };
+let mouseScreen: Pt | null = null;
+let snap: SnapPt | null = null;
+let shiftDown = false;
+let boxStart: { s: Pt; w: Pt } | null = null;
+let panning: { sx: number; sy: number; cx: number; cy: number } | null = null;
+let spaceDown = false;
+const undoStack: string[] = [];
+const redoStack: string[] = [];
+let fileHandle: FileSystemFileHandle | null = null;
+let view3d: View3D | null = null;
+let viewMode: '2d' | 'split' | '3d' = '2d';
+
+const canvas = $<HTMLCanvasElement>('#canvas');
+const ctx = canvas.getContext('2d')!;
+const cmd = $<HTMLInputElement>('#cmd');
+const promptEl = $('#prompt');
+const dyn = $('#dyn');
+
+// ---------------- 좌표 변환 ----------------
+function toScreen(p: Pt): Pt {
+  return { x: (p.x - view.cx) * view.scale + canvas.clientWidth / 2, y: canvas.clientHeight / 2 - (p.y - view.cy) * view.scale };
+}
+function toWorld(s: Pt): Pt {
+  return { x: (s.x - canvas.clientWidth / 2) / view.scale + view.cx, y: (canvas.clientHeight / 2 - s.y) / view.scale + view.cy };
+}
+
+/** 화면에 보이는 그리드 간격 (1, 2, 5 × 10^n mm, 최소 10px) */
+function gridStep(): number {
+  const minWorld = 10 / view.scale;
+  const p = Math.pow(10, Math.floor(Math.log10(minWorld)));
+  for (const k of [1, 2, 5, 10]) if (p * k >= minWorld) return p * k;
+  return p * 10;
+}
+
+// ---------------- 기록 ----------------
+function snapshot(): string {
+  return JSON.stringify(doc);
+}
+function commit(mutate: () => void) {
+  undoStack.push(snapshot());
+  if (undoStack.length > 200) undoStack.shift();
+  redoStack.length = 0;
+  mutate();
+  changed();
+}
+function undo() {
+  const s = undoStack.pop();
+  if (!s) return toast('더 이상 되돌릴 수 없어요');
+  redoStack.push(snapshot());
+  doc = JSON.parse(s);
+  selection.clear();
+  changed();
+}
+function redo() {
+  const s = redoStack.pop();
+  if (!s) return;
+  undoStack.push(snapshot());
+  doc = JSON.parse(s);
+  selection.clear();
+  changed();
+}
+function changed() {
+  try {
+    localStorage.setItem(AUTOSAVE_KEY, snapshot());
+  } catch {
+    /* 저장 공간 부족 시 무시 */
+  }
+  for (const id of [...selection]) if (!doc.entities.some((e) => e.id === id)) selection.delete(id);
+  renderProps();
+  view3d?.update(doc);
+  draw();
+}
+function loadAutosave(): CadDoc | null {
+  try {
+    const s = localStorage.getItem(AUTOSAVE_KEY);
+    return s ? parseDoc(s) : null;
+  } catch {
+    return null;
+  }
+}
+function addEntity(e: Entity) {
+  commit(() => doc.entities.push(e));
+}
+
+// ---------------- 도구 ----------------
+function setTool(t: Tool) {
+  if ((t === 'move' || t === 'copy') && selection.size === 0) {
+    toast('먼저 이동/복사할 객체를 선택하세요');
+    t = 'select';
+  }
+  tool = t;
+  pts = [];
+  pickedCircle = null;
+  boxStart = null;
+  document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
+  if (t !== 'select' && t !== 'move' && t !== 'copy') selection.clear();
+  cmd.value = '';
+  updatePrompt();
+  renderProps();
+  draw();
+}
+
+function updatePrompt() {
+  const n = pts.length;
+  let p = '명령:';
+  switch (tool) {
+    case 'select': p = '선택: 클릭 또는 드래그 (오른쪽→왼쪽 드래그는 걸치기)'; break;
+    case 'line': p = n === 0 ? '선: 첫 점' : '선: 다음 점 (길이 입력 가능, Enter/Esc 종료)'; break;
+    case 'polyline': p = n === 0 ? '연속선: 첫 점' : '연속선: 다음 점 (C 입력: 닫기, Enter 종료)'; break;
+    case 'rect': p = n === 0 ? '사각형: 첫 모서리' : '사각형: 반대 모서리 (가로,세로 입력 가능)'; break;
+    case 'circle': p = n === 0 ? '원: 중심점' : '원: 반지름 (숫자 입력 가능)'; break;
+    case 'text': p = n === 0 ? '글자: 위치 클릭' : '글자: 내용 입력 후 Enter'; break;
+    case 'dim':
+    case 'adim': p = n === 0 ? '치수: 첫 점' : n === 1 ? '치수: 둘째 점' : '치수: 치수선 위치'; break;
+    case 'rdim':
+    case 'ddim': p = pickedCircle ? '치수: 표시할 방향 클릭' : '치수: 원을 클릭'; break;
+    case 'move':
+    case 'copy': p = n === 0 ? `${TOOL_NAMES[tool]}: 기준점` : `${TOOL_NAMES[tool]}: 목적점 (@x,y 입력 가능)`; break;
+  }
+  promptEl.textContent = p;
+}
+
+/** 점 하나가 입력됐을 때 (클릭이나 좌표 입력) */
+function pushPoint(p: Pt) {
+  const last = pts[pts.length - 1];
+  switch (tool) {
+    case 'line':
+      if (last) addEntity({ id: newId(), type: 'line', a: last, b: p });
+      pts.push(p);
+      break;
+    case 'polyline':
+      if (pts.length >= 3 && dist(p, pts[0]) < 8 / view.scale) {
+        finishPolyline(true);
+        return;
+      }
+      pts.push(p);
+      break;
+    case 'rect':
+      if (last) {
+        if (Math.abs(p.x - last.x) > 1e-9 && Math.abs(p.y - last.y) > 1e-9) addEntity({ id: newId(), type: 'rect', a: last, b: p });
+        pts = [];
+      } else pts.push(p);
+      break;
+    case 'circle':
+      if (last) {
+        const r = dist(last, p);
+        if (r > 1e-9) addEntity({ id: newId(), type: 'circle', c: last, r });
+        pts = [];
+      } else pts.push(p);
+      break;
+    case 'text':
+      pts = [p];
+      cmd.focus();
+      break;
+    case 'dim':
+    case 'adim':
+      if (pts.length < 2) pts.push(p);
+      else {
+        addEntity({ id: newId(), type: 'dim', kind: tool === 'adim' ? 'aligned' : linearKind(pts[0], pts[1], p), a: pts[0], b: pts[1], pos: p });
+        pts = [];
+      }
+      break;
+    case 'rdim':
+    case 'ddim':
+      if (!pickedCircle) {
+        const tol = 6 / view.scale;
+        pickedCircle = doc.entities.find((e) => e.type === 'circle' && hitTest(e, rawCursor, tol, doc.dimStyle)) ?? null;
+        if (!pickedCircle) toast('원을 클릭하세요');
+      } else if (pickedCircle.type === 'circle') {
+        const c = pickedCircle.c;
+        addEntity({ id: newId(), type: 'rdim', kind: tool === 'rdim' ? 'radius' : 'diameter', c: { ...c }, r: pickedCircle.r, angle: Math.atan2(p.y - c.y, p.x - c.x) });
+        pickedCircle = null;
+      }
+      break;
+    case 'move':
+    case 'copy':
+      if (!last) pts.push(p);
+      else {
+        const d = sub(p, last);
+        commit(() => {
+          if (tool === 'move') doc.entities = doc.entities.map((e) => (selection.has(e.id) ? translateEntity(e, d) : e));
+          else {
+            const copies = doc.entities.filter((e) => selection.has(e.id)).map((e) => ({ ...translateEntity(cloneEntity(e), d), id: newId() }));
+            doc.entities.push(...copies);
+          }
+        });
+        if (tool === 'move') {
+          pts = [];
+          setTool('select');
+          return;
+        }
+        // 복사는 같은 기준점으로 계속
+      }
+      break;
+    default:
+      break;
+  }
+  updatePrompt();
+  draw();
+}
+
+function linearKind(a: Pt, b: Pt, pos: Pt): 'horizontal' | 'vertical' {
+  const inX = pos.x > Math.min(a.x, b.x) && pos.x < Math.max(a.x, b.x);
+  const inY = pos.y > Math.min(a.y, b.y) && pos.y < Math.max(a.y, b.y);
+  if (inX && !inY) return 'horizontal';
+  if (inY && !inX) return 'vertical';
+  // 둘 다 밖이거나 안이면 더 먼 쪽 기준
+  const dy = Math.abs(pos.y - (a.y + b.y) / 2) - Math.abs(b.y - a.y) / 2;
+  const dx = Math.abs(pos.x - (a.x + b.x) / 2) - Math.abs(b.x - a.x) / 2;
+  return dy >= dx ? 'horizontal' : 'vertical';
+}
+
+function finishPolyline(closed: boolean) {
+  if (pts.length >= 2) addEntity({ id: newId(), type: 'polyline', pts: [...pts], closed: closed && pts.length >= 3 });
+  pts = [];
+  updatePrompt();
+  draw();
+}
+
+/** Enter / 오른쪽 클릭: 현재 명령 끝내기 */
+function finishCommand() {
+  if (tool === 'polyline') return finishPolyline(false);
+  if (tool === 'copy') return setTool('select');
+  pts = [];
+  pickedCircle = null;
+  updatePrompt();
+  draw();
+}
+
+function cancel() {
+  if (tool === 'select') {
+    selection.clear();
+    renderProps();
+  }
+  setTool('select');
+}
+
+/** 명령줄 Enter */
+function submitCmd() {
+  const raw = cmd.value.trim();
+  cmd.value = '';
+  // 입력 후에는 캔버스로 돌아가 단축키가 바로 먹게
+  canvas.focus();
+  if (tool === 'text' && pts.length === 1) {
+    if (raw) addEntity({ id: newId(), type: 'text', p: pts[0], text: raw, size: doc.dimStyle.textSize });
+    pts = [];
+    updatePrompt();
+    canvas.focus();
+    return;
+  }
+  if (!raw) return finishCommand();
+  if (tool === 'polyline' && /^c$/i.test(raw)) return finishPolyline(true);
+  const last = pts[pts.length - 1] ?? null;
+  // 원: 숫자 하나는 반지름
+  if (tool === 'circle' && last && /^[\d.]+$/.test(raw)) {
+    const r = parseFloat(raw);
+    if (r > 0) addEntity({ id: newId(), type: 'circle', c: last, r });
+    pts = [];
+    updatePrompt();
+    return;
+  }
+  // 사각형: 첫 점 다음의 "가로,세로" 는 상대값
+  if (tool === 'rect' && last && /^[-\d.]+,[-\d.]+$/.test(raw)) {
+    const [w, h] = raw.split(',').map(parseFloat);
+    return pushPoint({ x: last.x + w, y: last.y + h });
+  }
+  const p = parseCoord(raw, last, cursor);
+  if (p) {
+    pushPoint(p);
+    return;
+  }
+  // 명령어 단축키
+  const map: Record<string, Tool> = { l: 'line', line: 'line', p: 'polyline', pl: 'polyline', r: 'rect', rec: 'rect', c: 'circle', t: 'text', d: 'dim', a: 'adim', m: 'move', o: 'copy', co: 'copy' };
+  const t = map[raw.toLowerCase()];
+  if (t) setTool(t);
+  else toast(`알 수 없는 입력: ${raw}`);
+}
+
+// ---------------- 커서/스냅 ----------------
+function updateCursor(screen: Pt) {
+  mouseScreen = screen;
+  rawCursor = toWorld(screen);
+  let p = rawCursor;
+  snap = null;
+  if (toggles.osnap && tool !== 'select') {
+    const s = findSnap(doc.entities, rawCursor, 10 / view.scale);
+    if (s) {
+      snap = s;
+      p = s.p;
+    }
+  }
+  if (!snap && toggles.gridSnap) p = snapToGrid(p, gridStep());
+  const last = pts[pts.length - 1];
+  if (!snap && last && (toggles.ortho || shiftDown) && ['line', 'polyline', 'move', 'copy'].includes(tool)) p = ortho(last, p);
+  cursor = p;
+  $('#coords').textContent = `${fmt(p.x, 2)}, ${fmt(p.y, 2)}`;
+}
+
+// ---------------- 그리기 ----------------
+const COLORS = { bg: '#1e2229', ent: '#e6eaef', dim: '#6cc8ff', sel: '#ffb020', prev: '#7dffa8', grid: '#2a3038', grid2: '#353d48', axisX: '#7a3b3b', axisY: '#3b7a4a', solid: '#9fd0ff' };
+
+function drawPrims(prims: Prim[], color: string, dashed = false) {
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash(dashed ? [6, 4] : []);
+  for (const p of prims) {
+    if (p.kind === 'seg') {
+      const a = toScreen(p.a), b = toScreen(p.b);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    } else if (p.kind === 'circle') {
+      const c = toScreen(p.c);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, p.r * view.scale, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (p.kind === 'poly') {
+      ctx.beginPath();
+      p.pts.forEach((q, i) => {
+        const s = toScreen(q);
+        if (i === 0) ctx.moveTo(s.x, s.y);
+        else ctx.lineTo(s.x, s.y);
+      });
+      if (p.closed) ctx.closePath();
+      if (p.fill) ctx.fill();
+      else ctx.stroke();
+    } else {
+      const s = toScreen(p.p);
+      const px = p.size * view.scale;
+      if (px < 2) continue;
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(-p.angle);
+      ctx.font = `${px}px 'Malgun Gothic', sans-serif`;
+      ctx.textAlign = p.align;
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(p.text, 0, 0);
+      ctx.restore();
+    }
+  }
+  ctx.setLineDash([]);
+}
+
+function drawGrid(w: number, h: number) {
+  const step = gridStep();
+  const tl = toWorld({ x: 0, y: 0 });
+  const br = toWorld({ x: w, y: h });
+  const major = step * 5;
+  ctx.lineWidth = 1;
+  for (const [s, color] of [[step, COLORS.grid], [major, COLORS.grid2]] as [number, string][]) {
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    for (let x = Math.floor(tl.x / s) * s; x <= br.x; x += s) {
+      const sx = Math.round(toScreen({ x, y: 0 }).x) + 0.5;
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx, h);
+    }
+    for (let y = Math.floor(br.y / s) * s; y <= tl.y; y += s) {
+      const sy = Math.round(toScreen({ x: 0, y }).y) + 0.5;
+      ctx.moveTo(0, sy);
+      ctx.lineTo(w, sy);
+    }
+    ctx.stroke();
+  }
+  const o = toScreen({ x: 0, y: 0 });
+  ctx.strokeStyle = COLORS.axisX;
+  ctx.beginPath();
+  ctx.moveTo(0, o.y);
+  ctx.lineTo(w, o.y);
+  ctx.stroke();
+  ctx.strokeStyle = COLORS.axisY;
+  ctx.beginPath();
+  ctx.moveTo(o.x, 0);
+  ctx.lineTo(o.x, h);
+  ctx.stroke();
+}
+
+function previewEntity(): Entity | null {
+  const last = pts[pts.length - 1];
+  const c = cursor;
+  const id = 'preview';
+  switch (tool) {
+    case 'line':
+      return last ? { id, type: 'line', a: last, b: c } : null;
+    case 'polyline':
+      return pts.length ? { id, type: 'polyline', pts: [...pts, c], closed: false } : null;
+    case 'rect':
+      return last ? { id, type: 'rect', a: last, b: c } : null;
+    case 'circle':
+      return last ? { id, type: 'circle', c: last, r: dist(last, c) } : null;
+    case 'dim':
+    case 'adim':
+      if (pts.length === 1) return { id, type: 'line', a: pts[0], b: c };
+      if (pts.length === 2) return { id, type: 'dim', kind: tool === 'adim' ? 'aligned' : linearKind(pts[0], pts[1], c), a: pts[0], b: pts[1], pos: c };
+      return null;
+    case 'rdim':
+    case 'ddim':
+      if (pickedCircle?.type === 'circle') {
+        const cc = pickedCircle.c;
+        return { id, type: 'rdim', kind: tool === 'rdim' ? 'radius' : 'diameter', c: cc, r: pickedCircle.r, angle: Math.atan2(c.y - cc.y, c.x - cc.x) };
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = COLORS.bg;
+  ctx.fillRect(0, 0, w, h);
+  if (toggles.grid) drawGrid(w, h);
+
+  for (const e of doc.entities) {
+    const sel = selection.has(e.id);
+    const isDim = e.type === 'dim' || e.type === 'rdim';
+    const color = sel ? COLORS.sel : isDim ? COLORS.dim : isClosedShape(e) && (e.height ?? 0) > 0 ? COLORS.solid : COLORS.ent;
+    drawPrims(entityPrims(e, doc.dimStyle), color, sel);
+  }
+
+  // 이동/복사 미리보기
+  if ((tool === 'move' || tool === 'copy') && pts.length === 1) {
+    const d = sub(cursor, pts[0]);
+    for (const e of doc.entities) if (selection.has(e.id)) drawPrims(entityPrims(translateEntity(e, d), doc.dimStyle), COLORS.prev, true);
+    drawPrims([{ kind: 'seg', a: pts[0], b: cursor }], COLORS.prev, true);
+  }
+  const pv = previewEntity();
+  if (pv) drawPrims(entityPrims(pv, doc.dimStyle), COLORS.prev);
+  if (pickedCircle) drawPrims(entityPrims(pickedCircle, doc.dimStyle), COLORS.sel, true);
+
+  // 선택 상자
+  if (boxStart && mouseScreen) {
+    const s = boxStart.s;
+    const crossing = mouseScreen.x < s.x;
+    ctx.setLineDash(crossing ? [5, 4] : []);
+    ctx.strokeStyle = crossing ? '#7dffa8' : '#4ea1ff';
+    ctx.fillStyle = crossing ? 'rgba(125,255,168,0.08)' : 'rgba(78,161,255,0.08)';
+    ctx.fillRect(s.x, s.y, mouseScreen.x - s.x, mouseScreen.y - s.y);
+    ctx.strokeRect(s.x, s.y, mouseScreen.x - s.x, mouseScreen.y - s.y);
+    ctx.setLineDash([]);
+  }
+
+  // 스냅 표시
+  if (snap) {
+    const s = toScreen(snap.p);
+    ctx.strokeStyle = '#ffd23f';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    const r = 6;
+    if (snap.kind === 'end') ctx.rect(s.x - r, s.y - r, r * 2, r * 2);
+    else if (snap.kind === 'mid') {
+      ctx.moveTo(s.x, s.y - r);
+      ctx.lineTo(s.x + r, s.y + r);
+      ctx.lineTo(s.x - r, s.y + r);
+      ctx.closePath();
+    } else if (snap.kind === 'center') ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
+    else if (snap.kind === 'quad') {
+      ctx.moveTo(s.x, s.y - r);
+      ctx.lineTo(s.x + r, s.y);
+      ctx.lineTo(s.x, s.y + r);
+      ctx.lineTo(s.x - r, s.y);
+      ctx.closePath();
+    } else {
+      ctx.moveTo(s.x - r, s.y - r);
+      ctx.lineTo(s.x + r, s.y + r);
+      ctx.moveTo(s.x + r, s.y - r);
+      ctx.lineTo(s.x - r, s.y + r);
+    }
+    ctx.stroke();
+  }
+
+  // 십자 커서
+  if (mouseScreen) {
+    const s = toScreen(cursor);
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const L = tool === 'select' ? 8 : 22;
+    ctx.moveTo(s.x - L, s.y + 0.5);
+    ctx.lineTo(s.x + L, s.y + 0.5);
+    ctx.moveTo(s.x + 0.5, s.y - L);
+    ctx.lineTo(s.x + 0.5, s.y + L);
+    ctx.stroke();
+    if (tool === 'select') ctx.strokeRect(s.x - 4, s.y - 4, 8, 8);
+  }
+  updateDyn();
+}
+
+/** 커서 옆 길이/각도 표시 */
+function updateDyn() {
+  const last = pts[pts.length - 1];
+  if (!mouseScreen || !last || !['line', 'polyline', 'rect', 'circle', 'move', 'copy'].includes(tool)) {
+    dyn.style.display = 'none';
+    return;
+  }
+  const d = sub(cursor, last);
+  const p = doc.dimStyle.precision;
+  let text: string;
+  if (tool === 'rect') text = `가로 ${fmt(Math.abs(d.x), p)} × 세로 ${fmt(Math.abs(d.y), p)}`;
+  else if (tool === 'circle') text = `R ${fmt(Math.hypot(d.x, d.y), p)}`;
+  else {
+    let ang = (Math.atan2(d.y, d.x) * 180) / Math.PI;
+    if (ang < 0) ang += 360;
+    text = `길이 ${fmt(Math.hypot(d.x, d.y), p)}  ∠ ${fmt(ang, 1)}°`;
+  }
+  dyn.textContent = text;
+  dyn.style.display = 'block';
+  dyn.style.left = `${mouseScreen.x + 18}px`;
+  dyn.style.top = `${mouseScreen.y + 18}px`;
+}
+
+function fitView() {
+  const bb = docBBox(doc);
+  const w = canvas.clientWidth || 800;
+  const h = canvas.clientHeight || 600;
+  if (!bb) {
+    view.cx = 50;
+    view.cy = 50;
+    view.scale = Math.min(w, h) / 140;
+  } else {
+    const bw = Math.max(bb.maxX - bb.minX, 1);
+    const bh = Math.max(bb.maxY - bb.minY, 1);
+    view.cx = (bb.minX + bb.maxX) / 2;
+    view.cy = (bb.minY + bb.maxY) / 2;
+    view.scale = Math.min(w / bw, h / bh) * 0.85;
+  }
+  draw();
+}
+
+// ---------------- 속성 패널 ----------------
+function renderProps() {
+  const el = $('#props');
+  const sel = doc.entities.filter((e) => selection.has(e.id));
+  if (sel.length === 0) {
+    el.innerHTML = `<h4>${TOOL_NAMES[tool]}</h4>
+      <div class="muted">
+        도형 ${doc.entities.length}개<br/><br/>
+        <b>사용법</b><br/>
+        · 휠: 확대/축소, 가운데 버튼·Space+드래그: 화면 이동<br/>
+        · 오른쪽 클릭/Enter: 명령 끝내기, Esc: 취소<br/>
+        · 그리면서 숫자를 치면 길이로 입력돼요 (예: <kbd>100</kbd> Enter)<br/>
+        · <kbd>@50,20</kbd> 상대좌표, <kbd>100&lt;30</kbd> 길이&lt;각도<br/>
+        · Shift: 수평/수직 고정<br/><br/>
+        <b>3D</b><br/>
+        · 사각형/원/닫힌 연속선을 선택하고 <b>높이</b>를 입력하면 돌출돼요. 위의 <b>분할</b>이나 <b>3D</b>로 확인하세요.<br/><br/>
+        <b>단축키</b><br/>
+        L 선 · P 연속선 · R 사각형 · C 원 · T 글자 · D 치수 · A 정렬치수 · M 이동 · O 복사 · Z 전체보기 · Del 삭제
+      </div>`;
+    return;
+  }
+  const fields: string[] = [];
+  const num = (key: string, label: string, v: number, ro = false) =>
+    fields.push(`<div class="field"><label>${label}</label><input data-k="${key}" type="number" step="any" value="${+v.toFixed(4)}" ${ro ? 'readonly' : ''}/></div>`);
+  let title = `${sel.length}개 선택`;
+  if (sel.length === 1) {
+    const e = sel[0];
+    switch (e.type) {
+      case 'line':
+        title = '선';
+        num('a.x', '시작 X', e.a.x); num('a.y', '시작 Y', e.a.y); num('b.x', '끝 X', e.b.x); num('b.y', '끝 Y', e.b.y);
+        num('len', '길이', dist(e.a, e.b));
+        num('ang', '각도(°)', (Math.atan2(e.b.y - e.a.y, e.b.x - e.a.x) * 180) / Math.PI);
+        break;
+      case 'rect':
+        title = '사각형';
+        num('rx', 'X', Math.min(e.a.x, e.b.x)); num('ry', 'Y', Math.min(e.a.y, e.b.y));
+        num('rw', '가로', Math.abs(e.b.x - e.a.x)); num('rh', '세로', Math.abs(e.b.y - e.a.y));
+        break;
+      case 'circle':
+        title = '원';
+        num('c.x', '중심 X', e.c.x); num('c.y', '중심 Y', e.c.y); num('r', '반지름', e.r); num('dia', '지름', e.r * 2);
+        break;
+      case 'polyline':
+        title = `연속선 (점 ${e.pts.length}개)`;
+        fields.push(`<div class="field"><label>닫기</label><input data-k="closed" type="checkbox" ${e.closed ? 'checked' : ''}/></div>`);
+        break;
+      case 'text':
+        title = '글자';
+        fields.push(`<div class="field"><label>내용</label><input data-k="text" value="${e.text.replace(/"/g, '&quot;')}"/></div>`);
+        num('size', '크기', e.size); num('p.x', 'X', e.p.x); num('p.y', 'Y', e.p.y);
+        break;
+      case 'dim':
+        title = { horizontal: '수평 치수', vertical: '수직 치수', aligned: '정렬 치수' }[e.kind];
+        break;
+      case 'rdim':
+        title = e.kind === 'radius' ? '반지름 치수' : '지름 치수';
+        break;
+    }
+  }
+  const solids = sel.filter(isClosedShape);
+  if (solids.length) {
+    fields.push(`<div class="sec"><h4>3D 돌출</h4></div>`);
+    num('height', '높이', solids[0].height ?? 0);
+    num('elevation', '바닥 Z', solids[0].elevation ?? 0);
+  }
+  fields.push(`<div class="sec"><button data-act="delete">삭제</button></div>`);
+  el.innerHTML = `<h4>${title}</h4>${fields.join('')}`;
+}
+
+function applyProp(key: string, input: HTMLInputElement) {
+  const v = parseFloat(input.value);
+  const sel = doc.entities.filter((e) => selection.has(e.id));
+  if (!sel.length) return;
+  commit(() => {
+    if (key === 'height' || key === 'elevation') {
+      if (isNaN(v)) return;
+      for (const e of sel) if (isClosedShape(e)) e[key] = key === 'height' ? Math.max(0, v) : v;
+      return;
+    }
+    const e = sel[0];
+    if (key === 'closed' && e.type === 'polyline') e.closed = input.checked;
+    else if (key === 'text' && e.type === 'text') e.text = input.value;
+    else if (isNaN(v)) return;
+    else if (e.type === 'line') {
+      if (key === 'len' || key === 'ang') {
+        const L = key === 'len' ? v : dist(e.a, e.b);
+        const A = key === 'ang' ? (v * Math.PI) / 180 : Math.atan2(e.b.y - e.a.y, e.b.x - e.a.x);
+        e.b = { x: e.a.x + L * Math.cos(A), y: e.a.y + L * Math.sin(A) };
+      } else setPath(e, key, v);
+    } else if (e.type === 'rect') {
+      const x = Math.min(e.a.x, e.b.x), y = Math.min(e.a.y, e.b.y);
+      const w = Math.abs(e.b.x - e.a.x), h = Math.abs(e.b.y - e.a.y);
+      const n = { x, y, w, h, [key.slice(1)]: v };
+      e.a = { x: n.x, y: n.y };
+      e.b = { x: n.x + Math.max(n.w, 1e-6), y: n.y + Math.max(n.h, 1e-6) };
+    } else if (e.type === 'circle') {
+      if (key === 'r' && v > 0) e.r = v;
+      else if (key === 'dia' && v > 0) e.r = v / 2;
+      else setPath(e, key, v);
+    } else if (e.type === 'text') {
+      if (key === 'size' && v > 0) e.size = v;
+      else setPath(e, key, v);
+    }
+  });
+}
+
+function setPath(obj: unknown, path: string, v: number) {
+  const [a, b] = path.split('.');
+  const o = obj as Record<string, Record<string, number>>;
+  if (b && o[a]) o[a][b] = v;
+}
+
+// ---------------- 파일 ----------------
+function download(name: string, data: BlobPart, type: string) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+async function saveDoc() {
+  const text = JSON.stringify(doc, null, 1);
+  const w = window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> };
+  try {
+    if (w.showSaveFilePicker) {
+      if (!fileHandle) {
+        fileHandle = await w.showSaveFilePicker({ suggestedName: '도면.mycad', types: [{ description: 'MyCAD 도면', accept: { 'application/json': ['.mycad'] } }] });
+      }
+      const ws = await fileHandle.createWritable();
+      await ws.write(text);
+      await ws.close();
+      toast(`저장했어요: ${fileHandle.name}`);
+      return;
+    }
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') return;
+  }
+  download('도면.mycad', text, 'application/json');
+}
+
+function openText(text: string, handle: FileSystemFileHandle | null = null) {
+  try {
+    const d = parseDoc(text);
+    commit(() => {
+      doc = d;
+    });
+    fileHandle = handle;
+    selection.clear();
+    fitView();
+    toast('도면을 열었어요');
+  } catch (e) {
+    toast((e as Error).message);
+  }
+}
+
+function exportPNG() {
+  const bb = docBBox(doc);
+  if (!bb) return toast('그린 도형이 없어요');
+  const m = 10;
+  const ww = bb.maxX - bb.minX + m * 2, hh = bb.maxY - bb.minY + m * 2;
+  const k = Math.min(8, 4000 / Math.max(ww, hh));
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(ww * k);
+  c.height = Math.ceil(hh * k);
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, c.width, c.height);
+  // 임시로 뷰를 바꿔 같은 그리기 코드 재사용
+  const saved = { ...view };
+  const savedCtx = ctx;
+  const S = (p: Pt) => ({ x: (p.x - bb.minX + m) * k, y: (bb.maxY + m - p.y) * k });
+  g.lineWidth = Math.max(1, k * 0.3);
+  g.strokeStyle = g.fillStyle = '#000';
+  for (const e of doc.entities) {
+    for (const p of entityPrims(e, doc.dimStyle)) {
+      g.beginPath();
+      if (p.kind === 'seg') {
+        const a = S(p.a), b = S(p.b);
+        g.moveTo(a.x, a.y);
+        g.lineTo(b.x, b.y);
+        g.stroke();
+      } else if (p.kind === 'circle') {
+        const cc = S(p.c);
+        g.arc(cc.x, cc.y, p.r * k, 0, Math.PI * 2);
+        g.stroke();
+      } else if (p.kind === 'poly') {
+        p.pts.forEach((q, i) => (i ? g.lineTo(S(q).x, S(q).y) : g.moveTo(S(q).x, S(q).y)));
+        if (p.closed) g.closePath();
+        if (p.fill) g.fill();
+        else g.stroke();
+      } else {
+        const s = S(p.p);
+        g.save();
+        g.translate(s.x, s.y);
+        g.rotate(-p.angle);
+        g.font = `${p.size * k}px 'Malgun Gothic', sans-serif`;
+        g.textAlign = p.align;
+        g.fillText(p.text, 0, 0);
+        g.restore();
+      }
+    }
+  }
+  Object.assign(view, saved);
+  void savedCtx;
+  c.toBlob((b) => b && download('도면.png', b, 'image/png'));
+}
+
+async function ensure3D(): Promise<View3D> {
+  if (!view3d) {
+    const { mount3D } = await import('./view3d');
+    view3d = mount3D($('#view3d'), doc);
+  }
+  return view3d;
+}
+
+async function setViewMode(m: '2d' | 'split' | '3d') {
+  viewMode = m;
+  document.querySelectorAll<HTMLButtonElement>('#viewmode button').forEach((b) => b.classList.toggle('on', b.dataset.view === m));
+  $('#view2d').hidden = m === '3d';
+  $('#view3d').hidden = m === '2d';
+  if (m !== '2d') {
+    const v = await ensure3D();
+    v.resize();
+    if (!doc.entities.some((e) => isClosedShape(e) && (e.height ?? 0) > 0)) toast('사각형/원을 선택하고 오른쪽 패널에서 높이를 넣으면 3D로 돌출돼요');
+  }
+  requestAnimationFrame(() => (m === '3d' ? undefined : fitView()));
+}
+
+let toastTimer = 0;
+function toast(msg: string) {
+  let t = document.getElementById('toast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'toast';
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.style.opacity = '1';
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (t!.style.opacity = '0'), 2600);
+}
+
+function deleteSelection() {
+  if (!selection.size) return;
+  commit(() => {
+    doc.entities = doc.entities.filter((e) => !selection.has(e.id));
+  });
+  selection.clear();
+  renderProps();
+}
+
+function toggle(k: keyof typeof toggles) {
+  toggles[k] = !toggles[k];
+  document.querySelectorAll<HTMLButtonElement>(`[data-toggle="${k}"]`).forEach((b) => b.classList.toggle('on', toggles[k]));
+  draw();
+}
+
+// ---------------- 이벤트 ----------------
+function screenPt(ev: PointerEvent | WheelEvent | MouseEvent): Pt {
+  const r = canvas.getBoundingClientRect();
+  return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+}
+
+const touches = new Map<number, Pt>();
+let pinch: { d: number; c: Pt; scale: number; world: Pt } | null = null;
+
+canvas.addEventListener('pointerdown', (ev) => {
+  canvas.focus();
+  canvas.setPointerCapture(ev.pointerId);
+  const s = screenPt(ev);
+  if (ev.pointerType === 'touch') {
+    touches.set(ev.pointerId, s);
+    if (touches.size === 2) {
+      const [a, b] = [...touches.values()];
+      const c = mid(a, b);
+      pinch = { d: dist(a, b), c, scale: view.scale, world: toWorld(c) };
+      boxStart = null;
+      return;
+    }
+  }
+  if (ev.button === 1 || (ev.button === 0 && spaceDown)) {
+    panning = { sx: s.x, sy: s.y, cx: view.cx, cy: view.cy };
+    ev.preventDefault();
+    return;
+  }
+  if (ev.button === 2) {
+    finishCommand();
+    return;
+  }
+  if (ev.button !== 0) return;
+  updateCursor(s);
+  if (tool === 'select') {
+    const tol = 6 / view.scale;
+    const hit = [...doc.entities].reverse().find((e) => hitTest(e, rawCursor, tol, doc.dimStyle));
+    if (hit) {
+      if (ev.shiftKey || ev.ctrlKey) {
+        if (selection.has(hit.id)) selection.delete(hit.id);
+        else selection.add(hit.id);
+      } else {
+        selection.clear();
+        selection.add(hit.id);
+      }
+      renderProps();
+      draw();
+    } else {
+      if (!ev.shiftKey && !ev.ctrlKey) selection.clear();
+      boxStart = { s, w: rawCursor };
+      renderProps();
+    }
+    return;
+  }
+  pushPoint(cursor);
+});
+
+canvas.addEventListener('pointermove', (ev) => {
+  const s = screenPt(ev);
+  if (ev.pointerType === 'touch' && touches.has(ev.pointerId)) {
+    touches.set(ev.pointerId, s);
+    if (pinch && touches.size === 2) {
+      const [a, b] = [...touches.values()];
+      const c = mid(a, b);
+      view.scale = Math.max(1e-4, Math.min(1e4, pinch.scale * (dist(a, b) / pinch.d)));
+      // 손가락 중심의 world 점이 화면 중심 c 에 오게
+      view.cx = pinch.world.x - (c.x - canvas.clientWidth / 2) / view.scale;
+      view.cy = pinch.world.y + (c.y - canvas.clientHeight / 2) / view.scale;
+      draw();
+      return;
+    }
+  }
+  if (panning) {
+    view.cx = panning.cx - (s.x - panning.sx) / view.scale;
+    view.cy = panning.cy + (s.y - panning.sy) / view.scale;
+  }
+  updateCursor(s);
+  draw();
+});
+
+function endPointer(ev: PointerEvent) {
+  touches.delete(ev.pointerId);
+  if (pinch) {
+    if (touches.size < 2) pinch = null;
+    return;
+  }
+  panning = null;
+  if (boxStart && mouseScreen) {
+    const s = boxStart.s;
+    if (Math.abs(mouseScreen.x - s.x) > 4 || Math.abs(mouseScreen.y - s.y) > 4) {
+      const w = rawCursor;
+      const box: BBox = { minX: Math.min(boxStart.w.x, w.x), maxX: Math.max(boxStart.w.x, w.x), minY: Math.min(boxStart.w.y, w.y), maxY: Math.max(boxStart.w.y, w.y) };
+      const windowMode = mouseScreen.x > s.x;
+      for (const e of doc.entities) if (boxSelect(e, box, windowMode, doc.dimStyle)) selection.add(e.id);
+    }
+    boxStart = null;
+    renderProps();
+    draw();
+  }
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('pointerleave', () => {
+  mouseScreen = null;
+  draw();
+});
+canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
+canvas.addEventListener(
+  'wheel',
+  (ev) => {
+    ev.preventDefault();
+    const s = screenPt(ev);
+    const before = toWorld(s);
+    view.scale = Math.max(1e-4, Math.min(1e4, view.scale * Math.pow(1.0015, -ev.deltaY)));
+    const after = toWorld(s);
+    view.cx += before.x - after.x;
+    view.cy += before.y - after.y;
+    updateCursor(s);
+    draw();
+  },
+  { passive: false },
+);
+
+window.addEventListener('keydown', (ev) => {
+  const t = ev.target as HTMLElement;
+  const inCmd = t === cmd;
+  const inOther = !inCmd && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+  if (ev.key === 'Shift') {
+    shiftDown = true;
+    if (mouseScreen) updateCursor(mouseScreen);
+    draw();
+  }
+  if (ev.ctrlKey || ev.metaKey) {
+    const k = ev.key.toLowerCase();
+    if (k === 's') { ev.preventDefault(); void saveDoc(); }
+    else if (k === 'o') { ev.preventDefault(); $<HTMLInputElement>('#fileInput').click(); }
+    else if (!inOther && !inCmd && k === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
+    else if (!inOther && !inCmd && k === 'y') { ev.preventDefault(); redo(); }
+    else if (!inOther && !inCmd && k === 'a') { ev.preventDefault(); doc.entities.forEach((e) => selection.add(e.id)); renderProps(); draw(); }
+    return;
+  }
+  const fkeys: Record<string, keyof typeof toggles> = { F3: 'osnap', F7: 'grid', F8: 'ortho', F9: 'gridSnap' };
+  if (fkeys[ev.key]) {
+    ev.preventDefault();
+    toggle(fkeys[ev.key]);
+    return;
+  }
+  if (inOther) return;
+  if (inCmd) {
+    if (ev.key === 'Enter') { ev.preventDefault(); submitCmd(); }
+    else if (ev.key === 'Escape') { cmd.value = ''; cmd.blur(); cancel(); }
+    return;
+  }
+  if (ev.key === ' ' ) {
+    if (!spaceDown) spaceDown = true;
+    ev.preventDefault();
+    return;
+  }
+  if (ev.key === 'Escape') return cancel();
+  if (ev.key === 'Enter') return finishCommand();
+  if (ev.key === 'Delete' || ev.key === 'Backspace') return deleteSelection();
+  // 숫자·좌표 문자는 명령줄로
+  if (/^[\d@.,<\-]$/.test(ev.key)) {
+    cmd.focus();
+    return; // 기본 동작으로 글자가 입력됨
+  }
+  const keys: Record<string, Tool> = { l: 'line', p: 'polyline', r: 'rect', c: 'circle', t: 'text', d: 'dim', a: 'adim', m: 'move', o: 'copy' };
+  const k = ev.key.toLowerCase();
+  if (tool === 'polyline' && k === 'c' && pts.length >= 3) return finishPolyline(true);
+  if (keys[k]) return setTool(keys[k]);
+  if (k === 'z') return fitView();
+});
+window.addEventListener('keyup', (ev) => {
+  if (ev.key === 'Shift') {
+    shiftDown = false;
+    if (mouseScreen) updateCursor(mouseScreen);
+    draw();
+  }
+  if (ev.key === ' ') spaceDown = false;
+});
+
+document.addEventListener('click', (ev) => {
+  const b = (ev.target as HTMLElement).closest('button');
+  document.querySelectorAll('.dropdown.open').forEach((d) => {
+    if (!b || !d.contains(b) || b.dataset.act) d.classList.remove('open');
+  });
+  if (!b) return;
+  if (b.parentElement?.classList.contains('dropdown')) {
+    const dd = b.parentElement;
+    dd.classList.toggle('open');
+    const r = b.getBoundingClientRect();
+    const m = dd.querySelector<HTMLElement>('.menu')!;
+    m.style.left = `${r.left}px`;
+    m.style.top = `${r.bottom + 2}px`;
+    return;
+  }
+  if (b.dataset.tool) return setTool(b.dataset.tool as Tool);
+  if (b.dataset.toggle) return toggle(b.dataset.toggle as keyof typeof toggles);
+  if (b.dataset.view) return void setViewMode(b.dataset.view as '2d' | 'split' | '3d');
+  switch (b.dataset.act) {
+    case 'new':
+      if (doc.entities.length && !confirm('지금 도면을 지우고 새로 시작할까요? (실행취소로 되돌릴 수 있어요)')) return;
+      commit(() => { doc = newDoc(); });
+      fileHandle = null;
+      selection.clear();
+      fitView();
+      break;
+    case 'open': {
+      const w = window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> };
+      if (w.showOpenFilePicker) {
+        w.showOpenFilePicker({ types: [{ description: 'MyCAD 도면', accept: { 'application/json': ['.mycad', '.json'] } }] })
+          .then(async ([h]) => openText(await (await h.getFile()).text(), h))
+          .catch(() => undefined);
+      } else $<HTMLInputElement>('#fileInput').click();
+      break;
+    }
+    case 'save': void saveDoc(); break;
+    case 'export-svg': download('도면.svg', toSVG(doc), 'image/svg+xml'); break;
+    case 'export-dxf': download('도면.dxf', toDXF(doc), 'application/dxf'); break;
+    case 'export-png': exportPNG(); break;
+    case 'export-stl':
+      void ensure3D().then((v) => {
+        if (!doc.entities.some((e) => isClosedShape(e) && (e.height ?? 0) > 0)) return toast('높이가 있는 3D 도형이 없어요');
+        download('도면.stl', v.exportSTL(), 'model/stl');
+      });
+      break;
+    case 'undo': undo(); break;
+    case 'redo': redo(); break;
+    case 'fit': fitView(); break;
+    case 'delete': deleteSelection(); break;
+    case 'settings': openSettings(); break;
+  }
+});
+
+$<HTMLInputElement>('#fileInput').addEventListener('change', async (ev) => {
+  const f = (ev.target as HTMLInputElement).files?.[0];
+  if (f) openText(await f.text());
+  (ev.target as HTMLInputElement).value = '';
+});
+
+$('#props').addEventListener('change', (ev) => {
+  const i = ev.target as HTMLInputElement;
+  if (i.dataset.k) applyProp(i.dataset.k, i);
+});
+
+function openSettings() {
+  const dlg = $<HTMLDialogElement>('#settingsDlg');
+  const f = dlg.querySelector('form')!;
+  for (const k of ['textSize', 'arrowSize', 'precision'] as const) (f.elements.namedItem(k) as HTMLInputElement).value = String(doc.dimStyle[k]);
+  dlg.returnValue = '';
+  dlg.showModal();
+  dlg.onclose = () => {
+    if (dlg.returnValue !== 'ok') return;
+    const get = (k: string) => parseFloat((f.elements.namedItem(k) as HTMLInputElement).value);
+    const ts = get('textSize'), as = get('arrowSize'), pr = get('precision');
+    commit(() => {
+      if (ts > 0) doc.dimStyle.textSize = ts;
+      if (as > 0) doc.dimStyle.arrowSize = as;
+      if (pr >= 0 && pr <= 6) doc.dimStyle.precision = Math.round(pr);
+    });
+  };
+}
+
+// 파일 탐색기에서 .mycad 로 열기 (설치된 PWA)
+const lq = (window as unknown as { launchQueue?: { setConsumer: (f: (p: { files: FileSystemFileHandle[] }) => void) => void } }).launchQueue;
+lq?.setConsumer(async (params) => {
+  const h = params.files[0];
+  if (h) openText(await (await h.getFile()).text(), h);
+});
+
+new ResizeObserver(() => draw()).observe(canvas);
+Object.entries(toggles).forEach(([k, v]) => document.querySelectorAll(`[data-toggle="${k}"]`).forEach((b) => b.classList.toggle('on', v)));
+setTool('select');
+fitView();
+void viewMode;
+// 테스트용 핸들
+(window as unknown as { __mycad: unknown }).__mycad = { get doc() { return doc; }, view, toScreen };
