@@ -211,6 +211,45 @@ try {
   const ln = await last();
   if (Math.abs(ln.b.x - ln.b.y) > 1e-6 || Math.abs(ln.b.x - 70.5) > 0.5) fail('Ctrl 맞춤 ' + JSON.stringify(ln));
 
+  // ---- 레이어, 색, 선 종류, 치수 글자 크기 ----
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await cv.click();
+  await type('la');
+  await page.click('#layerDlg [data-lact="add"]');
+  const row = page.locator('#layerTable tbody tr').nth(1);
+  await row.locator('[data-f="name"]').fill('중심선');
+  await row.locator('[data-f="name"]').dispatchEvent('change');
+  await row.locator('[data-f="linetype"]').selectOption('center');
+  await row.locator('[data-f="color"]').fill('#ff0000');
+  await row.locator('[data-f="color"]').dispatchEvent('change');
+  await row.locator('[data-f="current"]').check();
+  await page.click('#layerDlg [data-lact="close"]');
+  await cv.click();
+  await type('l'); await type('0,50'); await type('100,50'); await page.keyboard.press('Escape');
+  const cl = await last();
+  if (cl.layer !== '중심선') fail('현재 레이어 ' + JSON.stringify(cl));
+  await page.selectOption('#layerSel', '0');
+  await type('rec'); await type('0,0'); await type('40,30');
+  await type('dli'); await type('40,0'); await type('40,30'); await type('55,15');
+  const vd = await last();
+  if (vd.kind !== 'vertical' || vd.layer) fail('수직 치수 ' + JSON.stringify(vd));
+  await page.keyboard.press('Escape');
+  await click(55, 5);
+  await page.fill('#props input[data-k="dimText"]', '8');
+  await page.locator('#props input[data-k="dimText"]').dispatchEvent('change');
+  if ((await last()).textSize !== 8) fail('치수 글자 크기');
+  await page.selectOption('#props select[data-k="color"]', '#ffff00');
+  if ((await last()).color !== '#ffff00') fail('치수 색');
+  await page.keyboard.press('Escape');
+  await page.screenshot({ path: 'scripts/shot-layer.png' });
+  // 숨기면 선택되지 않음
+  await type('la');
+  await page.locator('#layerTable tbody tr').nth(1).locator('[data-f="visible"]').uncheck();
+  await page.click('#layerDlg [data-lact="close"]');
+  await click(70, 50);
+  if (await page.evaluate(() => document.querySelector('#props h4').textContent === '선')) fail('숨긴 레이어가 선택됨');
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {

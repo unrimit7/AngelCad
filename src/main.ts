@@ -1,5 +1,8 @@
 import './style.css';
-import { cloneEntity, isClosedShape, newDoc, newId, parseDoc, type CadDoc, type Entity, type Pt } from './model';
+import {
+  cloneEntity, DEFAULT_COLOR, effStyle, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc,
+  type CadDoc, type Entity, type Linetype, type Pt,
+} from './model';
 import {
   boxSelect, dist, docBBox, entityPrims, findSnap, nearestSnap, orthoSnap, fmt, hitTest, mid, ortho, parseCoord,
   snapToGrid, sub, translateEntity, type BBox, type Prim, type SnapPt,
@@ -23,11 +26,11 @@ const TOOL_NAMES: Record<Tool, string> = {
 };
 
 /** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
-const COMMANDS: Record<string, Tool | 'erase' | 'fit'> = {
+const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers'> = {
   l: 'line', line: 'line', pl: 'polyline', p: 'polyline', rec: 'rect', r: 'rect', c: 'circle', ci: 'circle', a: 'arc', arc: 'arc',
   t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim',
   m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
-  x: 'explode', j: 'join', e: 'erase', z: 'fit',
+  x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers',
 };
 /** 명령 전에 객체를 먼저 골라야 하는 명령 */
 const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'explode', 'join'];
@@ -123,7 +126,11 @@ function changed() {
   } catch {
     /* 저장 공간 부족 시 무시 */
   }
-  for (const id of [...selection]) if (!doc.entities.some((e) => e.id === id)) selection.delete(id);
+  for (const id of [...selection]) {
+    const e = doc.entities.find((x) => x.id === id);
+    if (!e || !isVisible(doc, e)) selection.delete(id);
+  }
+  renderLayerSel();
   renderProps();
   view3d?.update(doc);
   draw();
@@ -137,6 +144,7 @@ function loadAutosave(): CadDoc | null {
   }
 }
 function addEntity(e: Entity) {
+  if (!e.layer && doc.currentLayer !== '0') e.layer = doc.currentLayer;
   commit(() => doc.entities.push(e));
 }
 
@@ -199,12 +207,15 @@ function finishMirror(erase: boolean) {
   setTool('select');
 }
 
+/** 켜진 레이어의 도형만 */
+const visEnts = () => doc.entities.filter((e) => isVisible(doc, e));
+
 const isShape = (e: Entity) => e.type === 'line' || e.type === 'polyline' || e.type === 'rect' || e.type === 'circle' || e.type === 'arc';
 
 /** 커서 아래의 도형 (위에 그린 것 먼저) */
 function pickEntity(p: Pt, ok: (e: Entity) => boolean = () => true): Entity | null {
   const tol = 6 / view.scale;
-  return [...doc.entities].reverse().find((e) => ok(e) && hitTest(e, p, tol, doc.dimStyle)) ?? null;
+  return visEnts().reverse().find((e) => ok(e) && hitTest(e, p, tol, doc.dimStyle)) ?? null;
 }
 
 /** 도형을 직접 클릭하는 단계인지 (스냅 없이 고르는 상자 커서) */
@@ -345,7 +356,7 @@ function pushPoint(p: Pt) {
     case 'ddim':
       if (!pickedCircle) {
         const tol = 6 / view.scale;
-        pickedCircle = doc.entities.find((e) => e.type === 'circle' && hitTest(e, rawCursor, tol, doc.dimStyle)) ?? null;
+        pickedCircle = visEnts().find((e) => e.type === 'circle' && hitTest(e, rawCursor, tol, doc.dimStyle)) ?? null;
         if (!pickedCircle) toast('원을 클릭하세요');
       } else if (pickedCircle.type === 'circle') {
         const c = pickedCircle.c;
@@ -403,11 +414,11 @@ function pushPoint(p: Pt) {
       const e = pickEntity(rawCursor, isShape);
       if (!e) break;
       if ((tool === 'extend') !== shiftDown) {
-        const r = extendEntity(doc.entities, e, rawCursor);
+        const r = extendEntity(visEnts(), e, rawCursor);
         if (r) commit(() => replaceEntity(e.id, r));
         else toast('늘일 수 있는 경계가 없어요');
       } else {
-        const r = trimEntity(doc.entities, e, rawCursor);
+        const r = trimEntity(visEnts(), e, rawCursor);
         if (r) commit(() => replaceEntity(e.id, ...r));
         else toast('여기는 자를 수 없어요 (원은 교점이 2개 이상 있어야 해요)');
       }
@@ -559,6 +570,7 @@ function submitCmd() {
     if (selection.size) deleteSelection();
     else toast('지울 객체를 먼저 선택하세요');
   } else if (t === 'fit') fitView();
+  else if (t === 'layers') openLayers();
   else if (t) setTool(t);
   else toast(`알 수 없는 명령: ${raw}`);
 }
@@ -574,14 +586,14 @@ function updateCursor(screen: Pt) {
   if (ctrlDown && pointInput) {
     // Ctrl 맞춤은 다른 스냅보다 우선
     const tol = 15 / view.scale;
-    const s = shiftDown && last ? orthoSnap(doc.entities, last, rawCursor, tol) : nearestSnap(doc.entities, rawCursor, tol);
+    const s = shiftDown && last ? orthoSnap(visEnts(), last, rawCursor, tol) : nearestSnap(visEnts(), rawCursor, tol);
     if (s) {
       snap = s;
       p = s.p;
     }
   }
   if (!snap && toggles.osnap && pointInput) {
-    const s = findSnap(doc.entities, rawCursor, 10 / view.scale);
+    const s = findSnap(visEnts(), rawCursor, 10 / view.scale);
     if (s) {
       snap = s;
       p = s.p;
@@ -596,11 +608,25 @@ function updateCursor(screen: Pt) {
 // ---------------- 그리기 ----------------
 const COLORS = { bg: '#1e2229', ent: '#e6eaef', dim: '#6cc8ff', sel: '#ffb020', prev: '#7dffa8', grid: '#2a3038', grid2: '#353d48', axisX: '#7a3b3b', axisY: '#3b7a4a', solid: '#9fd0ff' };
 
-function drawPrims(prims: Prim[], color: string, dashed = false) {
+/** 선 종류의 대시를 화면 px 로. 너무 촘촘하면 실선 */
+function screenDash(lt: Linetype, k: number): number[] {
+  const d = LINETYPES[lt].dash.map((v) => v * doc.ltScale * k);
+  return d.length && d.reduce((a, b) => a + b, 0) >= 6 ? d : [];
+}
+
+/** 화면에 그릴 도형 색: 기본(흰색)이면 종류별 기본 색 */
+function screenColor(e: Entity): string {
+  const c = effStyle(doc, e).color;
+  if (c.toLowerCase() !== DEFAULT_COLOR) return c;
+  const isDim = e.type === 'dim' || e.type === 'rdim';
+  return isDim ? COLORS.dim : isClosedShape(e) && (e.height ?? 0) > 0 ? COLORS.solid : COLORS.ent;
+}
+
+function drawPrims(prims: Prim[], color: string, dashed = false, dash: number[] = []) {
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = 1.2;
-  ctx.setLineDash(dashed ? [6, 4] : []);
+  ctx.setLineDash(dashed ? [6, 4] : dash);
   for (const p of prims) {
     if (p.kind === 'seg') {
       const a = toScreen(p.a), b = toScreen(p.b);
@@ -721,11 +747,9 @@ function draw() {
   ctx.fillRect(0, 0, w, h);
   if (toggles.grid) drawGrid(w, h);
 
-  for (const e of doc.entities) {
+  for (const e of visEnts()) {
     const sel = selection.has(e.id);
-    const isDim = e.type === 'dim' || e.type === 'rdim';
-    const color = sel ? COLORS.sel : isDim ? COLORS.dim : isClosedShape(e) && (e.height ?? 0) > 0 ? COLORS.solid : COLORS.ent;
-    drawPrims(entityPrims(e, doc.dimStyle), color, sel);
+    drawPrims(entityPrims(e, doc.dimStyle), sel ? COLORS.sel : screenColor(e), sel, screenDash(effStyle(doc, e).linetype, view.scale));
   }
 
   // 이동/복사 미리보기
@@ -898,7 +922,8 @@ function renderProps() {
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
         <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름<br/>
         <b>수정</b> M 이동 · CO 복사 · RO 회전 · MI 대칭 · O 간격띄우기 · TR 자르기 · EX 연장 · F 모깎기 · X 분해 · J 결합 · E 삭제<br/>
-        <b>보기</b> Z 전체보기
+        <b>보기</b> Z 전체보기 · LA 레이어<br/><br/>
+        <b>색·선 종류</b> 도형을 선택하면 오른쪽에서 레이어, 색, 선 종류를 바꿀 수 있어요. 치수는 글자 크기도 따로 바꿀 수 있어요
       </div>`;
     return;
   }
@@ -940,11 +965,30 @@ function renderProps() {
         break;
       case 'dim':
         title = { horizontal: '수평 치수', vertical: '수직 치수', aligned: '정렬 치수' }[e.kind];
+        num('dimText', '글자 크기', e.textSize ?? doc.dimStyle.textSize);
         break;
       case 'rdim':
         title = e.kind === 'radius' ? '반지름 치수' : '지름 치수';
+        num('dimText', '글자 크기', e.textSize ?? doc.dimStyle.textSize);
         break;
     }
+  }
+  // 레이어, 색, 선 종류 (선택한 모든 도형에 적용)
+  const first = sel[0];
+  const field = (label: string, html: string) => fields.push(`<div class="field"><label>${label}</label>${html}</div>`);
+  const opt = (v: string, label: string, on: boolean) => `<option value="${escHtml(v)}"${on ? ' selected' : ''}>${escHtml(label)}</option>`;
+  fields.push(`<div class="sec"><h4>속성</h4></div>`);
+  field('레이어', `<select data-k="layer">${doc.layers.map((l) => opt(l.name, l.name, l.name === (first.layer ?? '0'))).join('')}</select>`);
+  const col = first.color?.toLowerCase();
+  const colOpts = [
+    opt('', '레이어 따름', !col),
+    ...PALETTE.map((p) => opt(p.hex, p.name, col === p.hex)),
+    col && !PALETTE.some((p) => p.hex === col) ? opt(col, `사용자 ${col}`, true) : '',
+  ];
+  field('색', `<div class="colrow"><select data-k="color">${colOpts.join('')}</select><input type="color" data-k="color" title="직접 고르기" value="${effStyle(doc, first).color}"/></div>`);
+  if (sel.some((e) => e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'text')) {
+    const lts = (Object.keys(LINETYPES) as Linetype[]).map((k) => opt(k, LINETYPES[k].name, first.linetype === k));
+    field('선 종류', `<select data-k="linetype">${opt('', '레이어 따름', !first.linetype)}${lts.join('')}</select>`);
   }
   const solids = sel.filter(isClosedShape);
   if (solids.length) {
@@ -956,11 +1000,33 @@ function renderProps() {
   el.innerHTML = `<h4>${title}</h4>${fields.join('')}`;
 }
 
+const escHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+
 function applyProp(key: string, input: HTMLInputElement) {
   const v = parseFloat(input.value);
   const sel = doc.entities.filter((e) => selection.has(e.id));
   if (!sel.length) return;
   commit(() => {
+    if (key === 'layer' || key === 'color' || key === 'linetype') {
+      const val = input.value;
+      for (const e of sel) {
+        if (key === 'layer') {
+          if (val === '0') delete e.layer;
+          else e.layer = val;
+        } else if (!val) delete e[key];
+        else if (key === 'color') e.color = val.toLowerCase();
+        else if (e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'text') e.linetype = val as Linetype;
+      }
+      return;
+    }
+    if (key === 'dimText') {
+      for (const e of sel) {
+        if (e.type !== 'dim' && e.type !== 'rdim') continue;
+        if (v > 0) e.textSize = v;
+        else delete e.textSize;
+      }
+      return;
+    }
     if (key === 'height' || key === 'elevation') {
       if (isNaN(v)) return;
       for (const e of sel) if (isClosedShape(e)) e[key] = key === 'height' ? Math.max(0, v) : v;
@@ -1069,8 +1135,10 @@ function exportPNG() {
   const savedCtx = ctx;
   const S = (p: Pt) => ({ x: (p.x - bb.minX + m) * k, y: (bb.maxY + m - p.y) * k });
   g.lineWidth = Math.max(1, k * 0.3);
-  g.strokeStyle = g.fillStyle = '#000';
-  for (const e of doc.entities) {
+  for (const e of visEnts()) {
+    const st = effStyle(doc, e);
+    g.strokeStyle = g.fillStyle = paperColor(st.color);
+    g.setLineDash(LINETYPES[st.linetype].dash.map((v) => v * doc.ltScale * k));
     for (const p of entityPrims(e, doc.dimStyle)) {
       g.beginPath();
       if (p.kind === 'seg') {
@@ -1190,7 +1258,7 @@ canvas.addEventListener('pointerdown', (ev) => {
   updateCursor(s);
   if (tool === 'select' || picking) {
     const tol = 6 / view.scale;
-    const hit = [...doc.entities].reverse().find((e) => hitTest(e, rawCursor, tol, doc.dimStyle));
+    const hit = visEnts().reverse().find((e) => hitTest(e, rawCursor, tol, doc.dimStyle));
     if (hit && picking) {
       // 명령 중 객체 고르기: 클릭하면 추가, Shift+클릭은 빼기
       if (ev.shiftKey) selection.delete(hit.id);
@@ -1258,7 +1326,7 @@ function endPointer(ev: PointerEvent) {
       const w = rawCursor;
       const box: BBox = { minX: Math.min(boxStart.w.x, w.x), maxX: Math.max(boxStart.w.x, w.x), minY: Math.min(boxStart.w.y, w.y), maxY: Math.max(boxStart.w.y, w.y) };
       const windowMode = mouseScreen.x > s.x;
-      for (const e of doc.entities) if (boxSelect(e, box, windowMode, doc.dimStyle)) selection.add(e.id);
+      for (const e of visEnts()) if (boxSelect(e, box, windowMode, doc.dimStyle)) selection.add(e.id);
     }
     boxStart = null;
     if (picking) updatePrompt();
@@ -1323,13 +1391,14 @@ window.addEventListener('keydown', (ev) => {
     if (mouseScreen) updateCursor(mouseScreen);
     draw();
   }
+  if (document.querySelector('dialog[open]')) return; // 대화상자 안의 키는 그대로
   if (ev.ctrlKey || ev.metaKey) {
     const k = ev.key.toLowerCase();
     if (k === 's') { ev.preventDefault(); void saveDoc(); }
     else if (k === 'o') { ev.preventDefault(); $<HTMLInputElement>('#fileInput').click(); }
     else if (!inOther && !inCmd && k === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
     else if (!inOther && !inCmd && k === 'y') { ev.preventDefault(); redo(); }
-    else if (!inOther && !inCmd && k === 'a') { ev.preventDefault(); doc.entities.forEach((e) => selection.add(e.id)); renderProps(); draw(); }
+    else if (!inOther && !inCmd && k === 'a') { ev.preventDefault(); visEnts().forEach((e) => selection.add(e.id)); renderProps(); draw(); }
     return;
   }
   const fkeys: Record<string, keyof typeof toggles> = { F3: 'osnap', F7: 'grid', F8: 'ortho', F9: 'gridSnap' };
@@ -1416,6 +1485,7 @@ document.addEventListener('click', (ev) => {
     case 'fit': fitView(); break;
     case 'delete': deleteSelection(); break;
     case 'settings': openSettings(); break;
+    case 'layers': openLayers(); break;
   }
 });
 
@@ -1428,6 +1498,98 @@ $<HTMLInputElement>('#fileInput').addEventListener('change', async (ev) => {
 $('#props').addEventListener('change', (ev) => {
   const i = ev.target as HTMLInputElement;
   if (i.dataset.k) applyProp(i.dataset.k, i);
+});
+
+// ---------------- 레이어 ----------------
+/** 위쪽의 현재 레이어 고르기 */
+function renderLayerSel() {
+  const sel = $<HTMLSelectElement>('#layerSel');
+  sel.innerHTML = doc.layers.map((l) => `<option value="${escHtml(l.name)}">${escHtml(l.name)}${l.visible ? '' : ' (숨김)'}</option>`).join('');
+  sel.value = doc.currentLayer;
+  if (($<HTMLDialogElement>('#layerDlg')).open) renderLayerTable();
+}
+
+function renderLayerTable() {
+  const tb = $('#layerTable').querySelector('tbody')!;
+  tb.innerHTML = doc.layers
+    .map((l, i) => {
+      const lts = (Object.keys(LINETYPES) as Linetype[])
+        .map((k) => `<option value="${k}"${l.linetype === k ? ' selected' : ''}>${LINETYPES[k].name}</option>`)
+        .join('');
+      return `<tr data-i="${i}">
+        <td><input type="radio" name="curLayer" data-f="current"${doc.currentLayer === l.name ? ' checked' : ''}/></td>
+        <td><input type="text" data-f="name" value="${escHtml(l.name)}"${l.name === '0' ? ' readonly title="0 레이어는 이름을 바꿀 수 없어요"' : ''}/></td>
+        <td><input type="color" data-f="color" value="${l.color}"/></td>
+        <td><select data-f="linetype">${lts}</select></td>
+        <td><input type="checkbox" data-f="visible"${l.visible ? ' checked' : ''}/></td>
+        <td>${l.name === '0' ? '' : '<button data-lact="del">삭제</button>'}</td>
+      </tr>`;
+    })
+    .join('');
+  $<HTMLInputElement>('#ltScale').value = String(doc.ltScale);
+}
+
+function openLayers() {
+  renderLayerTable();
+  $<HTMLDialogElement>('#layerDlg').showModal();
+}
+
+$('#layerTable').addEventListener('change', (ev) => {
+  const t = ev.target as HTMLInputElement;
+  const i = Number(t.closest('tr')?.dataset.i);
+  const l = doc.layers[i];
+  if (!l) return;
+  const f = t.dataset.f;
+  if (f === 'name') {
+    const name = t.value.trim();
+    if (name === l.name) return;
+    if (!name || doc.layers.some((x) => x.name === name)) {
+      toast(name ? '같은 이름의 레이어가 있어요' : '이름을 입력하세요');
+      t.value = l.name;
+      return;
+    }
+    const old = l.name;
+    commit(() => {
+      doc.layers[i].name = name;
+      for (const e of doc.entities) if (e.layer === old) e.layer = name;
+      if (doc.currentLayer === old) doc.currentLayer = name;
+    });
+  } else if (f === 'current') commit(() => (doc.currentLayer = l.name));
+  else if (f === 'color') commit(() => (doc.layers[i].color = t.value.toLowerCase()));
+  else if (f === 'linetype') commit(() => (doc.layers[i].linetype = t.value as Linetype));
+  else if (f === 'visible') commit(() => (doc.layers[i].visible = t.checked));
+});
+
+$('#layerDlg').addEventListener('click', (ev) => {
+  const b = (ev.target as HTMLElement).closest('button');
+  const act = b?.dataset.lact;
+  if (act === 'close') $<HTMLDialogElement>('#layerDlg').close();
+  else if (act === 'add') {
+    let k = 1;
+    while (doc.layers.some((l) => l.name === `레이어${k}`)) k++;
+    commit(() => doc.layers.push({ name: `레이어${k}`, color: DEFAULT_COLOR, linetype: 'continuous', visible: true }));
+  } else if (act === 'del') {
+    const i = Number(b!.closest('tr')?.dataset.i);
+    const l = doc.layers[i];
+    const n = doc.entities.filter((e) => e.layer === l.name).length;
+    if (n && !confirm(`'${l.name}' 레이어의 도형 ${n}개는 0 레이어로 옮겨요. 삭제할까요?`)) return;
+    commit(() => {
+      for (const e of doc.entities) if (e.layer === l.name) delete e.layer;
+      doc.layers.splice(i, 1);
+      if (doc.currentLayer === l.name) doc.currentLayer = '0';
+    });
+  }
+});
+
+$<HTMLInputElement>('#ltScale').addEventListener('change', (ev) => {
+  const v = parseFloat((ev.target as HTMLInputElement).value);
+  if (v > 0) commit(() => (doc.ltScale = v));
+});
+
+$<HTMLSelectElement>('#layerSel').addEventListener('change', (ev) => {
+  const v = (ev.target as HTMLSelectElement).value;
+  commit(() => (doc.currentLayer = v));
+  canvas.focus();
 });
 
 function openSettings() {
@@ -1458,6 +1620,7 @@ lq?.setConsumer(async (params) => {
 new ResizeObserver(() => draw()).observe(canvas);
 Object.entries(toggles).forEach(([k, v]) => document.querySelectorAll(`[data-toggle="${k}"]`).forEach((b) => b.classList.toggle('on', v)));
 setTool('select');
+renderLayerSel();
 fitView();
 void viewMode;
 // 테스트용 핸들

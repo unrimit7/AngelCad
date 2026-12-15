@@ -87,6 +87,16 @@ dialog h3 { margin-top: 0; }
 dialog label { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; align-items: center; }
 dialog input { width: 90px; }
 dialog .row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+dialog .row.between { justify-content: space-between; align-items: center; }
+dialog .row.between label { margin: 0; }
+#layerTable { border-collapse: collapse; }
+#layerTable th { color: var(--muted); font-weight: normal; text-align: left; padding: 2px 6px; }
+#layerTable td { padding: 2px 6px; }
+#layerTable input[type='text'] { width: 110px; }
+#layerTable input[type='color'], #props input[type='color'] { width: 32px; padding: 0 2px; height: 24px; }
+#props .colrow { display: flex; gap: 4px; }
+#props .colrow select { flex: 1; }
+#layerSel { max-width: 110px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 #toast {
   position: fixed; left: 50%; top: 52px; transform: translateX(-50%); background: var(--panel2);
