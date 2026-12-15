@@ -25,7 +25,7 @@ input, select {
 }
 #app {
   display: grid; height: 100%;
-  grid-template-columns: 64px 1fr 230px;
+  grid-template-columns: 116px 1fr 230px;
   grid-template-rows: 42px 1fr 34px;
   grid-template-areas: 'top top top' 'tools views props' 'status status status';
 }
@@ -47,12 +47,12 @@ input, select {
 .dropdown .menu button { text-align: left; border: none; background: transparent; }
 .dropdown .menu button:hover { background: var(--panel2); }
 #tools {
-  grid-area: tools; display: flex; flex-direction: column; gap: 3px; padding: 6px 5px;
+  grid-area: tools; display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 3px; padding: 6px 5px;
   background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto;
 }
 #tools button { display: flex; flex-direction: column; align-items: center; padding: 4px 0; font-size: 17px; line-height: 1.1; }
-#tools button span { font-size: 10px; margin-top: 2px; }
-#tools hr { width: 100%; border: none; border-top: 1px solid var(--line); margin: 3px 0; }
+#tools button span { font-size: 10px; margin-top: 2px; white-space: nowrap; letter-spacing: -0.5px; }
+#tools hr { grid-column: 1 / -1; width: 100%; border: none; border-top: 1px solid var(--line); margin: 3px 0; }
 #views { grid-area: views; display: flex; min-width: 0; min-height: 0; }
 #view2d, #view3d { position: relative; flex: 1; min-width: 0; overflow: hidden; }
 #view3d { border-left: 1px solid var(--line); }
@@ -91,10 +91,12 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 #toast {
   position: fixed; left: 50%; top: 52px; transform: translateX(-50%); background: var(--panel2);
   border: 1px solid var(--accent); padding: 6px 14px; border-radius: 6px; z-index: 20; transition: opacity 0.3s;
+  pointer-events: none; /* 사라진 뒤에도 아래 캔버스 클릭을 막지 않게 */
 }
 @media (max-width: 760px) {
   #app { grid-template-columns: 52px 1fr; grid-template-areas: 'top top' 'tools views' 'status status'; }
   #props { display: none; }
+  #tools { grid-template-columns: 1fr; }
   #tools button span { display: none; }
   #coords { display: none; }
 }
