@@ -113,6 +113,15 @@ try {
   const tx = await page.evaluate(() => window.__mycad.doc.entities.at(-1));
   if (tx.type !== 'text' || tx.text !== 'A B') fail('글자 띄어쓰기 ' + JSON.stringify(tx));
   await page.keyboard.press('Escape');
+  // 터치패드: 가로 성분 있는 휠은 화면 이동, ctrl+휠(핀치)은 확대
+  const wheel = (o) => page.evaluate((o) => document.querySelector('#canvas').dispatchEvent(new WheelEvent('wheel', { clientX: 400, clientY: 300, deltaMode: 0, bubbles: true, cancelable: true, ...o })), o);
+  const v0 = await page.evaluate(() => ({ ...window.__mycad.view }));
+  await wheel({ deltaX: 30, deltaY: 12.5 });
+  const v1 = await page.evaluate(() => ({ ...window.__mycad.view }));
+  if (v1.scale !== v0.scale || v1.cx === v0.cx || v1.cy >= v0.cy) fail('터치패드 이동 ' + JSON.stringify([v0, v1]));
+  await wheel({ deltaY: -10, ctrlKey: true });
+  const v2 = await page.evaluate(() => ({ ...window.__mycad.view }));
+  if (!(v2.scale > v1.scale)) fail('핀치 확대');
 
   // 새로고침 후 자동 저장 복원
   await page.reload();

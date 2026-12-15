@@ -575,7 +575,8 @@ function renderProps() {
       <div class="muted">
         도형 ${doc.entities.length}개<br/><br/>
         <b>사용법</b><br/>
-        · 휠: 확대/축소, 가운데 버튼 드래그: 화면 이동<br/>
+        · 마우스: 휠 확대/축소, 가운데 버튼 드래그 화면 이동<br/>
+        · 터치패드: 두 손가락 쓸기 화면 이동, 벌리기/오므리기 확대/축소<br/>
         · Enter/Space: 입력 확정, 명령 끝내기, 명령이 없으면 마지막 명령 다시 실행<br/>
         · 오른쪽 클릭: 명령 끝내기, Esc: 취소<br/>
         · 그리면서 숫자를 치면 길이로 입력돼요 (예: <kbd>100</kbd> Enter)<br/>
@@ -938,13 +939,37 @@ canvas.addEventListener('pointerleave', () => {
   draw();
 });
 canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
+/** 휠 이벤트가 터치패드 두 손가락 쓸기인지 추정. 한 번 터치패드로 보이면 이어지는 이벤트도 잠시 같은 것으로 본다 */
+let trackpadUntil = 0;
+function isTrackpadScroll(ev: WheelEvent): boolean {
+  if (ev.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) return false; // 줄/페이지 단위는 마우스 휠
+  const legacy = (ev as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
+  const looksPad =
+    (ev.deltaX !== 0 && !ev.shiftKey) || // 가로 성분 (Shift+휠은 마우스도 가로로 옴)
+    !Number.isInteger(ev.deltaY) || // 소수 이동량
+    (legacy !== undefined && ev.deltaY !== 0 && legacy === -3 * ev.deltaY); // Chrome/Safari 터치패드 특징
+  const now = performance.now();
+  if (looksPad) trackpadUntil = now + 300;
+  return now < trackpadUntil;
+}
+
 canvas.addEventListener(
   'wheel',
   (ev) => {
     ev.preventDefault();
     const s = screenPt(ev);
+    // 터치패드 두 손가락 쓸기: 화면 이동
+    if (!ev.ctrlKey && isTrackpadScroll(ev)) {
+      view.cx += ev.deltaX / view.scale;
+      view.cy -= ev.deltaY / view.scale;
+      updateCursor(s);
+      draw();
+      return;
+    }
+    // 터치패드 핀치(브라우저가 ctrlKey 를 붙여 보냄)는 더 민감하게, 마우스 휠은 기존 배율
+    const factor = ev.ctrlKey ? Math.exp(-ev.deltaY * 0.01) : Math.pow(1.0015, -ev.deltaY);
     const before = toWorld(s);
-    view.scale = Math.max(1e-4, Math.min(1e4, view.scale * Math.pow(1.0015, -ev.deltaY)));
+    view.scale = Math.max(1e-4, Math.min(1e4, view.scale * factor));
     const after = toWorld(s);
     view.cx += before.x - after.x;
     view.cy += before.y - after.y;
