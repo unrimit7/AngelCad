@@ -882,6 +882,8 @@ canvas.addEventListener('pointerdown', (ev) => {
     return;
   }
   pushPoint(cursor);
+  // 글자 도구처럼 명령줄로 포커스를 옮긴 경우, 마우스 기본 동작이 포커스를 캔버스로 되돌리지 않게
+  if (document.activeElement === cmd) ev.preventDefault();
 });
 
 canvas.addEventListener('pointermove', (ev) => {
