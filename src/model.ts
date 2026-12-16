@@ -114,6 +114,12 @@ export interface TextEnt extends Base {
   angle?: number;
 }
 
+/** 치수가 붙은 도형의 점: 도형 id 와 그 도형의 그립 이름 (grip.ts) */
+export interface PtRef {
+  id: string;
+  ref: string;
+}
+
 /** 선형 치수: a, b 는 측정점, pos 는 치수선이 지나가는 점 */
 export interface DimEnt extends Base {
   type: 'dim';
@@ -123,6 +129,8 @@ export interface DimEnt extends Base {
   pos: Pt;
   /** 이 치수만의 글자 크기. 없으면 치수 설정 값 */
   textSize?: number;
+  /** 측정점이 붙은 도형 점 (도형이 바뀌면 치수가 따라감) */
+  assoc?: { a?: PtRef; b?: PtRef };
 }
 
 /** 반지름/지름 치수 */
@@ -134,6 +142,8 @@ export interface RadDimEnt extends Base {
   angle: number; // 라디안
   /** 이 치수만의 글자 크기. 없으면 치수 설정 값 */
   textSize?: number;
+  /** 붙은 원/호 id (원이 바뀌면 치수가 따라감) */
+  assoc?: string;
 }
 
 export type Entity = LineEnt | PolylineEnt | RectEnt | CircleEnt | ArcEnt | TextEnt | DimEnt | RadDimEnt;

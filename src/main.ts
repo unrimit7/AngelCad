@@ -13,6 +13,7 @@ import {
 } from './edit';
 import { hangulToKeys } from './hangul';
 import { gripsOf, moveGrip } from './grip';
+import { attachRadDim, syncAssoc } from './assoc';
 import { toDXF, toSVG } from './export';
 import type { View3D } from './view3d';
 
@@ -104,7 +105,9 @@ function commit(mutate: () => void) {
   undoStack.push(snapshot());
   if (undoStack.length > 200) undoStack.shift();
   redoStack.length = 0;
+  const before = new Map(doc.entities.map((e) => [e.id, JSON.stringify(e)]));
   mutate();
+  syncAssoc(doc, before);
   changed();
 }
 function undo() {
@@ -365,7 +368,7 @@ function updatePrompt() {
     case 'dim':
     case 'adim': p = n === 0 ? '치수: 첫 점' : n === 1 ? '치수: 둘째 점' : '치수: 치수선 위치'; break;
     case 'rdim':
-    case 'ddim': p = pickedCircle ? '치수: 표시할 방향 클릭' : '치수: 원을 클릭'; break;
+    case 'ddim': p = pickedCircle ? '치수: 표시할 방향 클릭' : '치수: 원이나 호를 클릭'; break;
     case 'move':
     case 'copy': p = n === 0 ? `${TOOL_NAMES[tool]}: 기준점` : `${TOOL_NAMES[tool]}: 목적점 (@x,y 입력 가능)`; break;
   }
@@ -417,11 +420,12 @@ function pushPoint(p: Pt) {
     case 'ddim':
       if (!pickedCircle) {
         const tol = 6 / view.scale;
-        pickedCircle = visEnts().find((e) => e.type === 'circle' && hitTest(e, rawCursor, tol, doc.dimStyle)) ?? null;
-        if (!pickedCircle) toast('원을 클릭하세요');
-      } else if (pickedCircle.type === 'circle') {
+        pickedCircle = visEnts().reverse().find((e) => (e.type === 'circle' || e.type === 'arc') && hitTest(e, rawCursor, tol, doc.dimStyle)) ?? null;
+        if (!pickedCircle) toast('원이나 호를 클릭하세요');
+      } else if (pickedCircle.type === 'circle' || pickedCircle.type === 'arc') {
         const c = pickedCircle.c;
-        addEntity({ id: newId(), type: 'rdim', kind: tool === 'rdim' ? 'radius' : 'diameter', c: { ...c }, r: pickedCircle.r, angle: Math.atan2(p.y - c.y, p.x - c.x) });
+        const d: Entity = { id: newId(), type: 'rdim', kind: tool === 'rdim' ? 'radius' : 'diameter', c: { ...c }, r: pickedCircle.r, angle: Math.atan2(p.y - c.y, p.x - c.x) };
+        addEntity(attachRadDim(d, pickedCircle));
         pickedCircle = null;
       }
       break;
@@ -792,7 +796,7 @@ function previewEntity(): Entity | null {
       return null;
     case 'rdim':
     case 'ddim':
-      if (pickedCircle?.type === 'circle') {
+      if (pickedCircle?.type === 'circle' || pickedCircle?.type === 'arc') {
         const cc = pickedCircle.c;
         return { id, type: 'rdim', kind: tool === 'rdim' ? 'radius' : 'diameter', c: cc, r: pickedCircle.r, angle: Math.atan2(c.y - cc.y, c.x - cc.x) };
       }
@@ -1053,10 +1057,12 @@ function renderProps() {
       case 'dim':
         title = { horizontal: '수평 치수', vertical: '수직 치수', aligned: '정렬 치수' }[e.kind];
         num('dimText', '글자 크기', e.textSize ?? doc.dimStyle.textSize);
+        fields.push(`<div class="field"><label>도형 연동</label><span class="muted">${e.assoc?.a && e.assoc?.b ? '양 끝' : e.assoc ? '한쪽 끝' : '없음'}</span></div>`);
         break;
       case 'rdim':
         title = e.kind === 'radius' ? '반지름 치수' : '지름 치수';
         num('dimText', '글자 크기', e.textSize ?? doc.dimStyle.textSize);
+        fields.push(`<div class="field"><label>도형 연동</label><span class="muted">${e.assoc ? '있음' : '없음'}</span></div>`);
         break;
     }
   }

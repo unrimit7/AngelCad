@@ -284,6 +284,19 @@ try {
   await page.keyboard.press('Control+z');
   if ((await last()).r !== 10) fail('그립 실행취소');
 
+  // ---- 치수 연동: 사각형 아래 변 치수 → 오른쪽 변 그립을 끌면 치수도 늘어남 ----
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await type('d'); await type('0,0'); await type('120,0'); await type('60,-15');
+  await page.keyboard.press('Escape');
+  const ad = await last();
+  if (!ad.assoc?.a || !ad.assoc?.b) fail('치수 연동 붙기 ' + JSON.stringify(ad));
+  await click(60, 0.3);
+  await click(120, 10);
+  await type('@30,0');
+  const ad2 = (await ents()).find((e) => e.id === ad.id);
+  if (Math.abs(ad2.b.x - 150) > 1e-3) fail('치수 연동 따라가기 ' + JSON.stringify(ad2));
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {
