@@ -63,6 +63,8 @@ function dxfText(s: string): string {
   return out;
 }
 
+const TEXT_STYLE = 'ANGELCAD';
+
 const isAnno = (e: Entity) => e.type === 'dim' || e.type === 'rdim' || e.type === 'text';
 
 /** DXF (R12 ASCII) 내보내기. 치수는 선/글자로 분해해서 저장 */
@@ -73,6 +75,8 @@ export function toDXF(doc: CadDoc): string {
   g(2, 'HEADER');
   g(9, '$ACADVER');
   g(1, 'AC1009');
+  g(9, '$DWGCODEPAGE');
+  g(3, 'ANSI_949');
   g(9, '$INSUNITS');
   g(70, 4);
   g(9, '$LTSCALE');
@@ -94,6 +98,21 @@ export function toDXF(doc: CadDoc): string {
     g(40, lt.dash.reduce((a, b) => a + b, 0));
     lt.dash.forEach((v, i) => g(49, i % 2 ? -v : v));
   }
+  g(0, 'ENDTAB');
+  // 글자 모양: 한글이 ? 로 나오지 않게 트루타입 글꼴(맑은 고딕)
+  g(0, 'TABLE');
+  g(2, 'STYLE');
+  g(70, 1);
+  g(0, 'STYLE');
+  g(2, TEXT_STYLE);
+  g(70, 0);
+  g(40, 0);
+  g(41, 1);
+  g(50, 0);
+  g(71, 0);
+  g(42, 2.5);
+  g(3, 'malgun.ttf');
+  g(4, '');
   g(0, 'ENDTAB');
   g(0, 'TABLE');
   g(2, 'LAYER');
@@ -197,6 +216,7 @@ export function toDXF(doc: CadDoc): string {
         g(40, p.size);
         g(1, dxfText(p.text));
         g(50, (p.angle * 180) / Math.PI);
+        g(7, TEXT_STYLE);
         if (p.align === 'center') {
           g(72, 1);
           g(11, p.p.x);
