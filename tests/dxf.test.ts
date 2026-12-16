@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { aciToHex, decodeDXF, dxfString, parseDXF, sniffKind } from '../src/dxf';
 import { binaryDXF } from './binary-dxf';
-import { toDXF } from '../src/export';
+import { dxfBytes, toDXF } from '../src/export';
 import { effStyle, newDoc, parseDoc, type ArcEnt, type CircleEnt, type Entity, type LineEnt, type PolylineEnt, type TextEnt } from '../src/model';
 import { curvesOf, curvePoint } from '../src/curve';
 
@@ -158,6 +158,17 @@ describe('DXF 불러오기', () => {
     const sty = [...out.slice(out.indexOf('ENTITIES')).matchAll(/\r\n7\r\n([^\r]+)\r\n/g)].map((m) => m[1]);
     expect(sty).toEqual(['HBRDS', 'HBRDS', 'STYLE_2']);
     expect(parseDoc(JSON.stringify(doc)).textStyles).toEqual(doc.textStyles);
+  });
+
+  it('저장 파일은 한글을 CP949 바이트로 (캐디안이 원래 한글 글꼴로 그리게), 다시 열어도 같음', () => {
+    const doc = newDoc();
+    doc.entities.push({ id: 't', type: 'text', p: P(0, 0), text: '등 급 ±Ø 한', size: 2 });
+    const bytes = dxfBytes(toDXF(doc));
+    const i = bytes.indexOf(0xb5); // '등' = B5 EE
+    expect([bytes[i], bytes[i + 1]]).toEqual([0xb5, 0xee]);
+    expect(bytes.every((b, k) => b < 128 || k > 0)).toBe(true);
+    const back = parseDXF(decodeDXF(bytes.buffer as ArrayBuffer)).doc.entities[0] as TextEnt;
+    expect(back.text).toBe('등 급 ±Ø 한');
   });
 
   it('인치 단위는 mm 로 바꿈', () => {

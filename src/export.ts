@@ -66,6 +66,37 @@ function dxfText(s: string): string {
 
 const TEXT_STYLE = 'ANGELCAD';
 
+let cp949: Map<number, number> | null = null;
+/** 유니코드 → CP949 두 바이트 표 (브라우저의 euc-kr 디코더를 거꾸로 써서 만듦) */
+function cp949Table(): Map<number, number> {
+  if (cp949) return cp949;
+  cp949 = new Map();
+  const dec = new TextDecoder('euc-kr');
+  for (let a = 0x81; a <= 0xfe; a++) {
+    for (let b = 0x41; b <= 0xfe; b++) {
+      const ch = dec.decode(new Uint8Array([a, b]));
+      if (ch.length === 1 && ch !== '\ufffd' && !cp949.has(ch.charCodeAt(0))) cp949.set(ch.charCodeAt(0), (a << 8) | b);
+    }
+  }
+  return cp949;
+}
+
+/** DXF 글을 파일 바이트로: \U+XXXX 중 CP949 에 있는 글자는 CP949 두 바이트로 ($DWGCODEPAGE ANSI_949).
+ *  캐디안/오토캐드가 원래 도면처럼 shx 한글 글꼴(bigfont)로 그림. 없는 글자는 \U+ 그대로 */
+export function dxfBytes(text: string): Uint8Array<ArrayBuffer> {
+  const t = cp949Table();
+  const out: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const m = text.charCodeAt(i) === 92 && /^\\U\+([0-9A-F]{4})/.exec(text.slice(i, i + 7));
+    const code = m ? t.get(parseInt(m[1], 16)) : undefined;
+    if (code !== undefined) {
+      out.push(code >> 8, code & 0xff);
+      i += 6;
+    } else out.push(text.charCodeAt(i) & 0x7f);
+  }
+  return new Uint8Array(out);
+}
+
 const isAnno = (e: Entity) => e.type === 'dim' || e.type === 'rdim' || e.type === 'text';
 
 /** DXF (R12 ASCII) 내보내기. 치수는 선/글자로 분해해서 저장 */

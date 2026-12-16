@@ -15,7 +15,7 @@ import { hangulToKeys } from './hangul';
 import { gripsOf, moveGrip } from './grip';
 import { attachRadDim, syncAssoc } from './assoc';
 import { decodeDXF, parseDXF, sniffKind } from './dxf';
-import { toDXF, toSVG } from './export';
+import { dxfBytes, toDXF, toSVG } from './export';
 import type { View3D } from './view3d';
 import { APP_VERSION, checkForUpdate, setupInstall, setupUpdates } from './pwa';
 
@@ -1750,7 +1750,7 @@ document.addEventListener('click', (ev) => {
     }
     case 'save': void saveDoc(); break;
     case 'export-svg': download('도면.svg', toSVG(doc), 'image/svg+xml'); break;
-    case 'export-dxf': download('도면.dxf', toDXF(doc), 'application/dxf'); break;
+    case 'export-dxf': download('도면.dxf', dxfBytes(toDXF(doc)), 'application/dxf'); break;
     case 'export-png': exportPNG(); break;
     case 'export-stl':
       void ensure3D().then((v) => {
