@@ -110,3 +110,9 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   #tools button span { display: none; }
   #coords { display: none; }
 }
+
+/* 파일을 끌어 오는 중 */
+body.dropping #canvas {
+  outline: 3px dashed #4ea1ff;
+  outline-offset: -6px;
+}

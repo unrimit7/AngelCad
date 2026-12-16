@@ -305,6 +305,15 @@ try {
   const dx = await ents();
   if (dx[0].type !== 'polyline' || !dx[0].closed || dx[0].bulges?.[2] !== 1 || dx[1].color !== '#ff0000' || dx[2].text !== '한글') fail('DXF 불러오기 ' + JSON.stringify(dx));
   await page.screenshot({ path: 'scripts/shot-dxf.png' });
+  // 끌어다 놓기로 열기
+  const dt = await page.evaluateHandle((t) => {
+    const d = new DataTransfer();
+    d.items.add(new File([t], 'drop.dxf'));
+    return d;
+  }, dxfText.replace('CIRCLE', 'ARC'));
+  await page.dispatchEvent('#canvas', 'drop', { dataTransfer: dt });
+  await page.waitForFunction(() => window.__mycad.doc.entities.some((e) => e.type === 'arc' || e.type === 'circle') && window.__mycad.doc.entities[1].type !== 'circle');
+  if ((await ents())[1].type !== 'arc') fail('끌어다 놓기 열기');
 
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');

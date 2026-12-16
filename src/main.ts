@@ -1010,7 +1010,7 @@ function renderProps() {
         · Ctrl+Shift: 수평/수직으로 가다가 마우스 근처 객체와 만나는 점에 맞춤<br/>
         · 그립: 도형을 선택하면 파란 점이 보여요. 끌거나 클릭해서 끝점 늘이기, 가운데·중심으로 옮기기, 원 사분점으로 반지름 바꾸기 (좌표 입력 가능)<br/>
         · 치수는 도형 점에 붙어서, 도형을 옮기거나 늘이면 따라가요<br/>
-        · 열기에서 DXF 파일도 불러올 수 있어요<br/><br/>
+        · 열기에서 DXF 파일도 불러올 수 있어요. 파일을 화면에 끌어다 놓아도 열려요<br/><br/>
         <b>3D</b><br/>
         · 사각형/원/닫힌 연속선을 선택하고 <b>높이</b>를 입력하면 돌출돼요. 위의 <b>2D+3D</b>나 <b>3D</b>로 확인하세요.<br/><br/>
         <b>단축키</b><br/>
@@ -1622,6 +1622,25 @@ document.addEventListener('click', (ev) => {
     case 'settings': openSettings(); break;
     case 'layers': openLayers(); break;
   }
+});
+
+// 파일을 창에 끌어다 놓으면 열기 (.mycad, .json, .dxf)
+window.addEventListener('dragover', (ev) => {
+  if (!ev.dataTransfer?.types.includes('Files')) return;
+  ev.preventDefault();
+  ev.dataTransfer.dropEffect = 'copy';
+  document.body.classList.add('dropping');
+});
+window.addEventListener('dragleave', (ev) => {
+  if (!ev.relatedTarget) document.body.classList.remove('dropping');
+});
+window.addEventListener('drop', (ev) => {
+  document.body.classList.remove('dropping');
+  const f = ev.dataTransfer?.files[0];
+  if (!f) return;
+  ev.preventDefault();
+  if (!/\.(mycad|json|dxf)$/i.test(f.name)) return toast('AngelCAD 도면(.mycad)이나 DXF 파일만 열 수 있어요');
+  void openFile(f);
 });
 
 $<HTMLInputElement>('#fileInput').addEventListener('change', async (ev) => {
