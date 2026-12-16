@@ -17,6 +17,11 @@ interface Base {
   revolve?: number;
   /** 회전 축 (도면 위 두 점). 없으면 도형 왼쪽 끝 세로선 */
   axis?: { a: Pt; b: Pt };
+  /** 돌출 윗면/아랫면 모서리 크기(mm). 둥글게면 반지름, 모따기면 길이 */
+  edgeTop?: number;
+  edgeBottom?: number;
+  /** 모서리 처리 방식. 없으면 둥글게 */
+  edgeKind?: 'chamfer';
   /** 레이어 이름. 없으면 '0' */
   layer?: string;
   /** 색 (#rrggbb). 없으면 레이어 색 */

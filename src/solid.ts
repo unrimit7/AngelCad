@@ -20,6 +20,8 @@ export interface SolidResult {
   parts: number;
   /** manifold 상태 ('NoError' 이면 물샐틈없는 닫힌 솔리드) */
   status: string;
+  /** 만들다 뺀 것 (예: 모서리가 너무 커서 둥글리기를 못 함) */
+  warnings: string[];
 }
 
 /** 원을 나눌 조각 수: 둘레 0.5mm 마다 하나, 48~256 (4의 배수) */
@@ -55,7 +57,7 @@ export function defaultAxis(e: Entity): { a: Pt; b: Pt } {
 }
 
 /** 도형 하나를 3D 솔리드로. 만들 수 없으면 null */
-function solidOf(M: ManifoldToplevel, e: Entity, trash: { delete(): void }[]): Manifold | null {
+function solidOf(M: ManifoldToplevel, e: Entity, trash: { delete(): void }[], warnings: string[]): Manifold | null {
   if (!isClosedShape(e)) return null;
   const z0 = e.elevation ?? 0;
   const pts = outline(e);
@@ -88,6 +90,12 @@ function solidOf(M: ManifoldToplevel, e: Entity, trash: { delete(): void }[]): M
   }
   const h = e.height ?? 0;
   if (h <= 0) return null;
+  const top = e.edgeTop ?? 0, bot = e.edgeBottom ?? 0;
+  if (top > 0 || bot > 0) {
+    const s = edgedPrism(M, pts, z0, h, top, bot, e.edgeKind === 'chamfer', e.solidOp === 'cut');
+    if (s) return s;
+    warnings.push(`모서리 ${fmtMM(Math.max(top, bot))}mm 는 이 도형에 너무 커서 모서리 처리를 뺐어요`);
+  }
   const cs: CrossSection = new M.CrossSection([pts.map((p) => [p.x, p.y] as [number, number])]);
   trash.push(cs);
   const ext = M.Manifold.extrude(cs, h);
@@ -95,15 +103,108 @@ function solidOf(M: ManifoldToplevel, e: Entity, trash: { delete(): void }[]): M
   return ext.translate(0, 0, z0);
 }
 
+const fmtMM = (v: number) => String(Math.round(v * 100) / 100);
+
+/** 높이에 따른 (z, 안으로 들어간 거리) 단면 목록: 아래 모서리 → 위 모서리 */
+export function edgeRings(h: number, top: number, bot: number, chamfer: boolean): [number, number][] {
+  const quarter = (r: number) => (chamfer ? 1 : Math.max(4, circleSegments(r) / 4));
+  const rings: [number, number][] = [];
+  if (bot > 0) {
+    const K = quarter(bot);
+    for (let k = 0; k <= K; k++) {
+      const t = k / K;
+      // 둥글게: 중심 (bot, bot) 반지름 bot 인 사분원. 모따기: 직선
+      rings.push(chamfer ? [bot * t, bot * (1 - t)] : [bot - bot * Math.cos((t * Math.PI) / 2), bot - bot * Math.sin((t * Math.PI) / 2)]);
+    }
+  } else rings.push([0, 0]);
+  if (top > 0) {
+    const K = quarter(top);
+    for (let k = 0; k <= K; k++) {
+      const t = k / K;
+      const ring: [number, number] = chamfer ? [h - top + top * t, top * t] : [h - top + top * Math.sin((t * Math.PI) / 2), top - top * Math.cos((t * Math.PI) / 2)];
+      if (k === 0 && Math.abs(ring[0] - rings[rings.length - 1][0]) < 1e-9) continue;
+      rings.push(ring);
+    }
+  } else rings.push([h, 0]);
+  return rings;
+}
+
+/**
+ * 윗면/아랫면 모서리를 둥글리거나 모따기한 돌출. 각 꼭짓점을 마이터 방향으로 안쪽(빼기 도형은 바깥쪽,
+ * 구멍 입구가 넓어지게)으로 옮긴 단면을 층층이 이어 붙인다. 모서리가 너무 커서 단면이 뒤집히면 null
+ */
+function edgedPrism(M: ManifoldToplevel, pts: Pt[], z0: number, h: number, top: number, bot: number, chamfer: boolean, outward: boolean): Manifold | null {
+  if (top + bot > h + 1e-9) return null;
+  const n = pts.length;
+  // 각 꼭짓점의 마이터 벡터 (바깥 법선 두 개의 평균을 꺾인 만큼 늘림)
+  const nrm = pts.map((p, i) => {
+    const q = pts[(i + 1) % n];
+    const L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return { x: (q.y - p.y) / L, y: -(q.x - p.x) / L };
+  });
+  const miter = pts.map((_, i) => {
+    const a = nrm[(i + n - 1) % n], b = nrm[i];
+    const k = 1 + a.x * b.x + a.y * b.y;
+    if (k < 1e-6) return null;
+    return { x: (a.x + b.x) / k, y: (a.y + b.y) / k };
+  });
+  if (miter.some((m) => !m)) return null;
+  const sgn = outward ? 1 : -1;
+  const ringAt = (d: number) => pts.map((p, i) => ({ x: p.x + sgn * d * miter[i]!.x, y: p.y + sgn * d * miter[i]!.y }));
+  // 가장 많이 들어간 단면에서 변 방향이 뒤집히면 모서리가 너무 큼
+  for (const d of [top, bot]) {
+    if (d <= 0) continue;
+    const r = ringAt(d);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      if ((r[j].x - r[i].x) * (pts[j].x - pts[i].x) + (r[j].y - r[i].y) * (pts[j].y - pts[i].y) <= 1e-12) return null;
+    }
+  }
+  const rings = edgeRings(h, top, bot, chamfer);
+  const R = rings.length;
+  const vp = new Float32Array(R * n * 3);
+  rings.forEach(([z, d], j) => {
+    ringAt(d).forEach((p, i) => vp.set([p.x, p.y, z0 + z], (j * n + i) * 3));
+  });
+  const tris: number[] = [];
+  for (let j = 0; j < R - 1; j++) {
+    for (let i = 0; i < n; i++) {
+      const a = j * n + i, b = j * n + ((i + 1) % n), c = b + n, d = a + n;
+      tris.push(a, b, c, a, c, d);
+    }
+  }
+  const cap = (j: number, up: boolean) => {
+    const poly = ringAt(rings[j][1]).map((p) => [p.x, p.y] as [number, number]);
+    for (const t of M.triangulate([poly])) {
+      if (up) tris.push(j * n + t[0], j * n + t[1], j * n + t[2]);
+      else tris.push(j * n + t[0], j * n + t[2], j * n + t[1]);
+    }
+  };
+  cap(0, false);
+  cap(R - 1, true);
+  try {
+    const mesh = new M.Mesh({ numProp: 3, vertProperties: vp, triVerts: new Uint32Array(tris) });
+    const m = new M.Manifold(mesh);
+    if (m.status() !== 'NoError' || m.volume() <= 0) {
+      m.delete();
+      return null;
+    }
+    return m;
+  } catch {
+    return null;
+  }
+}
+
 /** 문서의 3D 도형을 모두 합치고(합치기) 빼서(빼기) 하나의 솔리드로 */
 export function buildSolid(M: ManifoldToplevel, doc: CadDoc): SolidResult | null {
   const trash: { delete(): void }[] = [];
   try {
+    const warnings: string[] = [];
     const add: Manifold[] = [];
     const cut: Manifold[] = [];
     for (const e of doc.entities) {
       if (!is3D(e) || !isVisible(doc, e)) continue;
-      const s = solidOf(M, e, trash);
+      const s = solidOf(M, e, trash, warnings);
       if (!s) continue;
       trash.push(s);
       (e.solidOp === 'cut' ? cut : add).push(s);
@@ -132,6 +233,7 @@ export function buildSolid(M: ManifoldToplevel, doc: CadDoc): SolidResult | null
       box: { min: [...bb.min] as [number, number, number], max: [...bb.max] as [number, number, number] },
       parts: pieces.length,
       status: r.status(),
+      warnings,
     };
   } finally {
     for (const t of trash) t.delete();

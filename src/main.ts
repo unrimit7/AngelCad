@@ -1074,6 +1074,7 @@ function renderProps() {
         <b>3D</b><br/>
         · 사각형/원/닫힌 연속선을 선택하고 <b>높이</b>를 입력하면 돌출돼요. 위의 <b>2D+3D</b>나 <b>3D</b>로 확인하세요.<br/>
         · <b>빼기</b>로 바꾼 도형은 겹친 솔리드에서 파내요. 관통 구멍은 같은 높이, 홈은 <b>바닥 Z</b>를 올려서<br/>
+        · <b>모서리</b>: 돌출 도형의 윗면/아랫면 모서리를 둥글게(반지름) 또는 모따기(길이)로. 빼기 도형에 쓰면 구멍 입구가 넓어져요(카운터싱크)<br/>
         · <b>회전체</b>: 단면을 선과 함께 선택하고 방식을 회전체로 고르면 그 선을 축으로 돌려요<br/>
         · 내보내기의 <b>STL</b>, <b>3MF</b>는 mm 단위 3D 프린트 파일이에요. 닫힌 솔리드인지 확인해서 알려 줘요<br/><br/>
         <b>단축키</b><br/>
@@ -1163,7 +1164,12 @@ function renderProps() {
       field('회전 축', `<span class="muted">${s0.axis ? '지정한 선' : '도형 왼쪽 세로선'}</span>`);
       if (sel.some((e) => e.type === 'line')) fields.push(`<div class="sec"><button data-act="axis-from-line">선택한 선을 회전 축으로</button></div>`);
       else fields.push(`<div class="field"><span class="muted">축을 바꾸려면 도형과 선을 함께 선택하세요</span></div>`);
-    } else num('height', '높이', s0.height ?? 0);
+    } else {
+      num('height', '높이', s0.height ?? 0);
+      field('모서리', `<select data-k="edgeKind">${opt('', '둥글게', s0.edgeKind !== 'chamfer')}${opt('chamfer', '모따기', s0.edgeKind === 'chamfer')}</select>`);
+      num('edgeTop', '윗면 모서리', s0.edgeTop ?? 0);
+      num('edgeBottom', '아랫면 모서리', s0.edgeBottom ?? 0);
+    }
     num('elevation', '바닥 Z', s0.elevation ?? 0);
   }
   fields.push(`<div class="sec"><button data-act="delete">삭제</button></div>`);
@@ -1200,6 +1206,24 @@ function applyProp(key: string, input: HTMLInputElement) {
         if (v > 0) e.textSize = v;
         else delete e.textSize;
       }
+      return;
+    }
+    if (key === 'edgeKind' || key === 'edgeTop' || key === 'edgeBottom') {
+      for (const e of sel) {
+        if (!isClosedShape(e)) continue;
+        if (key === 'edgeKind') {
+          if (input.value === 'chamfer') e.edgeKind = 'chamfer';
+          else delete e.edgeKind;
+        } else if (!isNaN(v)) {
+          if (v > 0) e[key] = v;
+          else delete e[key];
+        }
+      }
+      // 3D 화면이 열려 있으면 바뀐 모양으로 계산된 뒤 너무 큰 모서리를 알림
+      setTimeout(() => {
+        const w = view3d?.solid()?.warnings;
+        if (w?.length) toast(w[0]);
+      });
       return;
     }
     if (key === 'solidKind' || key === 'solidOp' || key === 'revolve') {
@@ -1408,7 +1432,7 @@ async function exportPrint(kind: 'stl' | '3mf') {
   else download('도면.stl', toSTL(r.mesh), 'model/stl');
   const sz = r.box.max.map((m, i) => fmt(m - r.box.min[i], 1)).join(' × ');
   const ok = r.status === 'NoError' && isWatertight(r.mesh);
-  toast(`${ok ? '닫힌 솔리드 확인' : '주의: 열린 곳이 있어 프린트가 안 될 수 있어요'} · ${sz} mm · 부피 ${fmt(r.volume / 1000, 2)} cm³` + (r.parts > 1 ? ` · 떨어진 덩어리 ${r.parts}개` : ''));
+  toast(`${ok ? '닫힌 솔리드 확인' : '주의: 열린 곳이 있어 프린트가 안 될 수 있어요'} · ${sz} mm · 부피 ${fmt(r.volume / 1000, 2)} cm³` + (r.parts > 1 ? ` · 떨어진 덩어리 ${r.parts}개` : '') + (r.warnings.length ? ` · ${r.warnings[0]}` : ''));
 }
 
 async function ensure3D(): Promise<View3D> {

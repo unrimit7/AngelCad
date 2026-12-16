@@ -105,6 +105,12 @@ try {
   await page.selectOption('#props select[data-k="solidOp"]', 'cut');
   const hole = await page.evaluate(() => window.__mycad.doc.entities.at(-1));
   if (hole.type !== 'circle' || hole.solidOp !== 'cut' || hole.height !== 25) fail('빼기 원 ' + JSON.stringify(hole));
+  // 구멍 입구 모따기 (카운터싱크)
+  await page.selectOption('#props select[data-k="edgeKind"]', 'chamfer');
+  await page.fill('#props input[data-k="edgeTop"]', '2');
+  await page.locator('#props input[data-k="edgeTop"]').dispatchEvent('change');
+  const hole2 = await page.evaluate(() => window.__mycad.doc.entities.at(-1));
+  if (hole2.edgeTop !== 2 || hole2.edgeKind !== 'chamfer') fail('모따기 ' + JSON.stringify(hole2));
   await page.click('[data-view="split"]');
   await page.waitForTimeout(500);
   await page.screenshot({ path: 'scripts/shot-hole.png' });

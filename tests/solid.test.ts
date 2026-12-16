@@ -73,6 +73,60 @@ describe('3D 솔리드', () => {
   });
 });
 
+describe('모서리 둥글리기, 모따기', () => {
+  it('윗면 모따기: 상자에서 삼각기둥 네 변만큼 빠짐', () => {
+    const r = buildSolid(M, docOf({ ...box, edgeTop: 2, edgeKind: 'chamfer' }))!;
+    // 모따기 부피 = 둘레 × 단면(2×2/2) − 모서리 겹침 보정. 대략 120 × 2 = 240 근처
+    const removed = 8000 - r.volume;
+    expect(removed).toBeGreaterThan(220);
+    expect(removed).toBeLessThan(240);
+    expect(r.box.max[2]).toBeCloseTo(10, 5);
+    expect(r.status).toBe('NoError');
+    expect(isWatertight(r.mesh)).toBe(true);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('윗면 둥글게: 모따기보다 덜 빠지고 사분원 단면 정도', () => {
+    const r = buildSolid(M, docOf({ ...box, edgeTop: 2 }))!;
+    const removed = 8000 - r.volume;
+    // 직선 변: 둘레 120 × (4 − π) = 103, 모서리는 피라미드 모양이라 조금 더
+    expect(removed).toBeGreaterThan(100);
+    expect(removed).toBeLessThan(110);
+    expect(isWatertight(r.mesh)).toBe(true);
+  });
+
+  it('위아래 함께, 원기둥도', () => {
+    const cyl: Entity = { id: 'c', type: 'circle', c: { x: 0, y: 0 }, r: 10, height: 10, edgeTop: 1, edgeBottom: 1 };
+    const r = buildSolid(M, docOf(cyl))!;
+    expect(r.volume).toBeLessThan(Math.PI * 100 * 10);
+    expect(r.box.min[2]).toBeCloseTo(0, 5);
+    expect(isWatertight(r.mesh)).toBe(true);
+  });
+
+  it('빼기 구멍의 윗면 모따기는 입구가 넓어짐 (카운터싱크)', () => {
+    const hole: Entity = { id: 'h', type: 'circle', c: { x: 20, y: 10 }, r: 3, height: 10, solidOp: 'cut' };
+    const plain = buildSolid(M, docOf(box, hole))!.volume;
+    const cs = buildSolid(M, docOf(box, { ...hole, edgeTop: 1.5, edgeKind: 'chamfer' }))!;
+    expect(cs.volume).toBeLessThan(plain - 10);
+    expect(isWatertight(cs.mesh)).toBe(true);
+  });
+
+  it('너무 크면 모서리 처리 없이 돌출하고 알림', () => {
+    const r = buildSolid(M, docOf({ ...box, edgeTop: 10 }))!;
+    expect(r.volume).toBeCloseTo(8000, 3);
+    expect(r.warnings.length).toBe(1);
+  });
+
+  it('ㄱ자(오목한 꼭짓점)도 닫힌 솔리드', () => {
+    const L: Entity = { id: 'l', type: 'polyline', closed: true, height: 8, edgeTop: 1,
+      pts: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 10 }, { x: 10, y: 10 }, { x: 10, y: 30 }, { x: 0, y: 30 }] };
+    const r = buildSolid(M, docOf(L))!;
+    expect(r.status).toBe('NoError');
+    expect(isWatertight(r.mesh)).toBe(true);
+    expect(r.volume).toBeLessThan(500 * 8);
+  });
+});
+
 describe('프린트 파일', () => {
   it('STL 크기와 삼각형 수', () => {
     const r = buildSolid(M, docOf(box))!;
