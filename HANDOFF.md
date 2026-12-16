@@ -98,3 +98,5 @@
 - 휴대폰 파일 선택: accept 가 있으면 안드로이드 선택 창이 DXF/DWG 를 숨겨 폴더가 비어 보임. 터치 기기/모바일 UA 에선 accept 를 빼고, 종류는 dxf.ts `sniffKind` 로 내용 보고 판단
 - 2026-12-16 수정: 새 서비스 워커는 skipWaiting/clientsClaim (vite.config workbox 에 직접. injectRegister false 면 autoUpdate 만으론 안 켜짐). 'prompt' 방식은 옛 버전 탭이 새 워커를 기다리게 해서 탭을 다 닫기 전엔 안 바뀌었음. pwa.ts 는 controllerchange 때 다시 열기(작업 중이면 버튼)
 - 앱 설치 버튼 `#installBtn`: beforeinstallprompt(크롬, 삼성 인터넷)이 오면 보임, 아이폰은 방법 안내. 사용자 휴대폰 브라우저는 크롬이 아님(삼성 인터넷으로 추정)
+- 메뉴 숨기기 (2026-12-16): 위쪽 '넓게' → body.hide-ui, 도면만 화면 가득. `#floatBar`(명령 안내는 #prompt 를 MutationObserver 로 복사, 확인/취소는 터치 모드만)의 '메뉴'로 되돌림. 저장 안 함
+- 글자 찾기: Ctrl+F(한글 자판은 ev.code KeyF) 또는 '찾기' → `#findBar`. 켜진 레이어의 text 도형만 (치수 글자는 아님), 위→아래, 왼→오 순. 찾으면 화면 가운데로 옮기고 14px 보다 작으면 24px 로 확대, 선택

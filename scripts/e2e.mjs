@@ -315,6 +315,16 @@ try {
   await page.waitForFunction(() => window.__mycad.doc.entities.some((e) => e.type === 'arc' || e.type === 'circle') && window.__mycad.doc.entities[1].type !== 'circle');
   if ((await ents())[1].type !== 'arc') fail('끌어다 놓기 열기');
 
+  // Ctrl+F 글자 찾기: Enter 로 찾고 Esc 로 닫기
+  await cv.click();
+  await page.keyboard.press('Control+f');
+  if (await page.locator('#findBar').isHidden()) fail('Ctrl+F 찾기 창');
+  await page.keyboard.type('한');
+  if ((await page.locator('#findCount').textContent()) !== '1/1') fail('찾기 ' + await page.locator('#findCount').textContent());
+  if ((await page.evaluate(() => window.__mycad.selection()))[0] !== (await ents()).find((e) => e.type === 'text').id) fail('찾은 글자 선택');
+  await page.keyboard.press('Escape');
+  if (await page.locator('#findBar').isVisible()) fail('Esc 로 찾기 닫기');
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {

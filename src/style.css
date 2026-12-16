@@ -168,3 +168,33 @@ body.touch .dropdown .menu button { min-height: 40px; }
 }
 #updateBar button { min-height: 34px; }
 #installBtn[hidden] { display: none; }
+
+/* 메뉴 숨기기 (넓게 보기) */
+#floatBar { display: none; }
+body.hide-ui #app { grid-template-columns: 1fr; grid-template-rows: 1fr; grid-template-areas: 'views'; }
+body.hide-ui #topbar, body.hide-ui #tools, body.hide-ui #props, body.hide-ui #statusbar { display: none; }
+body.hide-ui #floatBar {
+  position: absolute; top: 6px; right: 6px; left: 6px; z-index: 7; display: flex; gap: 5px; align-items: center; justify-content: flex-end;
+  pointer-events: none;
+}
+#floatBar > * { pointer-events: auto; }
+#floatBar button { background: rgba(46, 52, 61, 0.92); }
+#floatBar button.primary { background: var(--accent); }
+#floatPrompt {
+  flex: 1; min-width: 0; color: var(--accent); font-size: 12px; background: rgba(20, 24, 30, 0.75); border-radius: 4px; padding: 3px 6px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+}
+body.touch #floatBar button { min-height: 38px; min-width: 44px; }
+
+/* 글자 찾기 */
+#findBar {
+  position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 8; display: flex; gap: 4px; align-items: center;
+  background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 5px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  max-width: calc(100% - 12px);
+}
+#findBar[hidden] { display: none; }
+#findInput { width: 180px; min-width: 0; flex: 1; }
+#findCount { color: var(--muted); font-size: 12px; min-width: 42px; text-align: center; white-space: nowrap; }
+body.touch #findInput { font-size: 16px; min-height: 36px; }
+body.touch #findBar button { min-height: 36px; min-width: 38px; }
+body.hide-ui #findBar { top: 52px; }

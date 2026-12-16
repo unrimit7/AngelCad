@@ -122,6 +122,31 @@ try {
   await page.waitForFunction(() => window.__mycad.doc.entities.length === 1);
   if ((await ents())[0].b.x !== 70) fail('.txt 로 바뀐 DXF ' + JSON.stringify(await ents()));
 
+  // 메뉴 숨기기: 도면이 화면 전체, 위 오른쪽 막대로 되돌리기
+  const h0 = (await page.locator('#canvas').boundingBox()).height;
+  await page.click('#topbar [data-act="hideui"]');
+  const cb = await page.locator('#canvas').boundingBox();
+  if (cb.height < 760 || cb.width < 380 || await page.locator('#tools').isVisible()) fail(`메뉴 숨기기 ${h0} → ${cb.width}x${cb.height}`);
+  if (!(await page.locator('#floatPrompt').textContent())) fail('숨긴 동안 명령 안내 없음');
+  // 글자 찾기 (휴대폰: 찾기 버튼)
+  await page.evaluate(() => {
+    const m = window.__mycad;
+    m.doc.entities.push({ id: 't1', type: 'text', p: { x: 500, y: 0 }, text: 'MICOM 보드', size: 2 }, { id: 't2', type: 'text', p: { x: 500, y: -50 }, text: 'micom 커넥터', size: 2 });
+  });
+  await page.click('#floatBar [data-act="find"]');
+  await page.fill('#findInput', 'micom');
+  if ((await page.locator('#findCount').textContent()) !== '1/2') fail('찾기 개수 ' + await page.locator('#findCount').textContent());
+  if ((await page.evaluate(() => window.__mycad.selection()))[0] !== 't1') fail('첫 찾은 글자 선택');
+  const vs = await page.evaluate(() => ({ ...window.__mycad.view }));
+  if (Math.abs(vs.cy - 1) > 0.5 || vs.scale * 2 < 14) fail('찾은 글자로 화면 이동/확대 ' + JSON.stringify(vs));
+  await page.click('#findBar [data-find="next"]');
+  if ((await page.evaluate(() => window.__mycad.selection()))[0] !== 't2') fail('다음 찾기');
+  await page.fill('#findInput', '없는말');
+  if ((await page.locator('#findCount').textContent()) !== '없음') fail('없는 글자');
+  await page.click('#findBar [data-find="close"]');
+  await page.click('#floatBar [data-act="hideui"]');
+  if (!(await page.locator('#tools').isVisible())) fail('메뉴 다시 보이기');
+
   // 앱 설치 버튼: 브라우저가 설치할 수 있다고 알려 주면 보임
   if (await page.locator('#installBtn').isVisible()) fail('설치 버튼이 처음부터 보임');
   await page.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt'), { prompt: async () => { window.__prompted = true; }, userChoice: Promise.resolve({ outcome: 'accepted' }) })));
@@ -145,6 +170,13 @@ try {
     await touch('touchMove', [b]);
     await page.screenshot({ path: process.argv[process.argv.indexOf('--shot') + 1] });
     await touch('touchEnd', []);
+    // 메뉴 숨기고 글자 찾기 화면
+    await page.click('[data-act="keypad"]');
+    await page.click('#topbar [data-act="hideui"]');
+    await page.evaluate(() => window.__mycad.doc.entities.push({ id: 't3', type: 'text', p: { x: 10, y: 5 }, text: 'MICOM 보드', size: 3 }));
+    await page.click('#floatBar [data-act="find"]');
+    await page.fill('#findInput', 'micom');
+    await page.screenshot({ path: process.argv[process.argv.indexOf('--shot') + 1].replace(/\.png$/, '-find.png') });
   }
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 터치 통과');

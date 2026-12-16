@@ -1009,9 +1009,9 @@ function updateDyn() {
   }
   dyn.textContent = text;
   dyn.style.display = 'block';
-  // 손가락이면 가려지지 않게 화면 왼쪽 위에
+  // 손가락이면 가려지지 않게 화면 왼쪽 아래에 (위쪽은 찾기 창, 메뉴 막대 자리)
   dyn.style.left = `${lastTouch ? 8 : mouseScreen.x + 18}px`;
-  dyn.style.top = `${lastTouch ? 8 : mouseScreen.y + 18}px`;
+  dyn.style.top = `${lastTouch ? canvas.clientHeight - 32 : mouseScreen.y + 18}px`;
 }
 
 function fitView() {
@@ -1066,7 +1066,7 @@ function renderProps() {
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
         <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름<br/>
         <b>수정</b> M 이동 · CO 복사 · RO 회전 · MI 대칭 · O 간격띄우기 · TR 자르기 · EX 연장 · F 모깎기 · X 분해 · J 결합 · E 삭제<br/>
-        <b>보기</b> Z 전체보기 · LA 레이어<br/><br/>
+        <b>보기</b> Z 전체보기 · LA 레이어 · Ctrl+F 글자 찾기 · <b>넓게</b> 버튼은 메뉴를 숨기고 도면만 크게 (위 오른쪽 <b>메뉴</b>로 되돌리기)<br/><br/>
         <b>색·선 종류</b> 도형을 선택하면 오른쪽에서 레이어, 색, 선 종류를 바꿀 수 있어요. 치수는 글자 크기도 따로 바꿀 수 있어요<br/><br/>
         버전 ${APP_VERSION} (왼쪽 위 AngelCAD 를 누르면 새 버전 확인)
       </div>`;
@@ -1652,6 +1652,7 @@ window.addEventListener('keydown', (ev) => {
     const k = ev.key.toLowerCase();
     if (k === 's') { ev.preventDefault(); void saveDoc(); }
     else if (k === 'o') { ev.preventDefault(); $<HTMLInputElement>('#fileInput').click(); }
+    else if (k === 'f' || ev.code === 'KeyF') { ev.preventDefault(); openFind(); }
     else if (!inOther && !inCmd && k === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
     else if (!inOther && !inCmd && k === 'y') { ev.preventDefault(); redo(); }
     else if (!inOther && !inCmd && k === 'a') { ev.preventDefault(); visEnts().forEach((e) => selection.add(e.id)); renderProps(); draw(); }
@@ -1755,7 +1756,73 @@ document.addEventListener('click', (ev) => {
       break;
     }
     case 'props': document.body.classList.toggle('props-open'); break;
+    case 'hideui': document.body.classList.toggle('hide-ui'); break;
+    case 'find': openFind(); break;
   }
+});
+
+// ---------------- 메뉴 숨기기: 숨긴 동안 위쪽 작은 막대에 명령 안내를 보여줌 ----------------
+new MutationObserver(() => ($('#floatPrompt').textContent = promptEl.textContent)).observe(promptEl, { childList: true, characterData: true, subtree: true });
+
+// ---------------- 글자 찾기 (Ctrl+F) ----------------
+const findBar = $('#findBar');
+const findInput = $<HTMLInputElement>('#findInput');
+let findHits: string[] = [];
+let findIdx = -1;
+
+function openFind() {
+  findBar.hidden = false;
+  findInput.focus();
+  findInput.select();
+  if (findInput.value) runFind();
+}
+
+function closeFind() {
+  findBar.hidden = true;
+  canvas.focus();
+}
+
+/** 켜진 레이어의 글자 중 찾는 말이 들어간 것 (대소문자 무시), 위에서 아래, 왼쪽에서 오른쪽 순 */
+function runFind() {
+  const q = findInput.value.trim().toLowerCase();
+  const hits = q ? visEnts().filter((e) => e.type === 'text' && e.text.toLowerCase().includes(q)) : [];
+  hits.sort((a, b) => (a.type === 'text' && b.type === 'text' ? b.p.y - a.p.y || a.p.x - b.p.x : 0));
+  findHits = hits.map((e) => e.id);
+  findIdx = -1;
+  if (findHits.length) gotoFind(1);
+  else $('#findCount').textContent = q ? '없음' : '';
+}
+
+/** 다음(+1)/이전(-1) 찾은 글자로 화면을 옮기고 선택 */
+function gotoFind(step: number) {
+  if (!findHits.length) return;
+  findIdx = (findIdx + step + findHits.length) % findHits.length;
+  const e = doc.entities.find((x) => x.id === findHits[findIdx]);
+  if (e?.type !== 'text') return;
+  const a = e.angle ?? 0, w = e.text.length * 0.6 * e.size;
+  view.cx = e.p.x + (Math.cos(a) * w) / 2 - (Math.sin(a) * e.size) / 2;
+  view.cy = e.p.y + (Math.sin(a) * w) / 2 + (Math.cos(a) * e.size) / 2;
+  // 글자가 너무 작게 보이면 읽을 수 있게 확대
+  if (e.size * view.scale < 14) view.scale = 24 / e.size;
+  selection.clear();
+  selection.add(e.id);
+  $('#findCount').textContent = `${findIdx + 1}/${findHits.length}`;
+  renderProps();
+  draw();
+}
+
+findInput.addEventListener('input', runFind);
+findInput.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter') {
+    ev.preventDefault();
+    if (findIdx < 0) runFind();
+    else gotoFind(ev.shiftKey ? -1 : 1);
+  } else if (ev.key === 'Escape') closeFind();
+});
+findBar.addEventListener('click', (ev) => {
+  const k = (ev.target as HTMLElement).closest('button')?.dataset.find;
+  if (k === 'next' || k === 'prev') gotoFind(k === 'next' ? 1 : -1);
+  else if (k === 'close') closeFind();
 });
 
 /** 화면 키패드와 확인/취소 버튼 */
