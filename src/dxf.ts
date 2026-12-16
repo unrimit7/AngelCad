@@ -1,5 +1,5 @@
 // DXF 불러오기: 선, 원, 호, 연속선, 글자, 타원·스플라인(근사), 블록 삽입을 AngelCAD 도면으로 변환
-import { DEFAULT_COLOR, newDoc, newId, PALETTE, type CadDoc, type Entity, type Layer, type Linetype, type Pt, type TextAlign, type TextEnt, type TextVAlign } from './model';
+import { DEFAULT_COLOR, newDoc, newId, PALETTE, type CadDoc, type Entity, type Layer, type Linetype, type Pt, type TextAlign, type TextEnt, type TextStyle, type TextVAlign } from './model';
 import { normAng } from './curve';
 
 type Rec = { type: string; g: [number, string][] };
@@ -174,6 +174,23 @@ export function parseDXF(text: string): DxfResult {
     return lt === 'continuous' && patterns.get((name ?? '').toUpperCase())?.length ? 'hidden' : lt;
   };
 
+  // 글자 모양: 글꼴 파일이 비어 있으면 확장 데이터(1000)의 트루타입 글꼴 이름으로
+  const TTF: Record<string, string> = { GULIM: 'gulim.ttc', DOTUM: 'gulim.ttc', BATANG: 'batang.ttc', GUNGSUH: 'batang.ttc', 'MALGUN GOTHIC': 'malgun.ttf', ARIAL: 'arial.ttf' };
+  for (const r of sections.get('TABLES') ?? []) {
+    if (r.type !== 'STYLE') continue;
+    const name = dxfString(get(r, 2) ?? '');
+    if (!name || num(r, 70) & 1) continue; // 1: 모양 파일(글자 아님)
+    let font = (get(r, 3) ?? '').trim();
+    if (!font) {
+      const fam = r.g.find(([c]) => c === 1000)?.[1]?.trim().toUpperCase();
+      font = (fam && TTF[fam]) || 'malgun.ttf';
+    }
+    const st: TextStyle = { name, font };
+    const big = (get(r, 4) ?? '').trim();
+    if (big) st.bigfont = big;
+    (doc.textStyles ??= []).push(st);
+  }
+
   // 레이어
   for (const r of sections.get('TABLES') ?? []) {
     if (r.type !== 'LAYER') continue;
@@ -331,6 +348,8 @@ export function parseDXF(text: string): DxfResult {
           if (align !== 'left') t.align = align;
           if (valign !== 'base') t.valign = valign;
           if (Math.abs(wf - 1) > 1e-9) t.wf = wf;
+          const sn = dxfString(get(r, 7) ?? '');
+          if (sn && doc.textStyles?.some((x) => x.name === sn)) t.style = sn;
           push(t);
           break;
         }

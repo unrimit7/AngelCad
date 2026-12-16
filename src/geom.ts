@@ -82,7 +82,7 @@ export type Prim =
   | { kind: 'seg'; a: Pt; b: Pt }
   | { kind: 'circle'; c: Pt; r: number }
   | { kind: 'poly'; pts: Pt[]; closed: boolean; fill?: boolean }
-  | { kind: 'text'; p: Pt; text: string; size: number; angle: number; align: TextAlign; valign?: TextVAlign; wf?: number };
+  | { kind: 'text'; p: Pt; text: string; size: number; angle: number; align: TextAlign; valign?: TextVAlign; wf?: number; style?: string };
 
 function arrow(tip: Pt, dir: Pt, size: number): Prim {
   // dir: 화살표가 가리키는 방향 (단위벡터)
@@ -182,7 +182,7 @@ export function entityPrims(e: Entity, st: DimStyle): Prim[] {
     case 'circle':
       return [{ kind: 'circle', c: e.c, r: e.r }];
     case 'text':
-      return [{ kind: 'text', p: e.p, text: e.text, size: e.size, angle: e.angle ?? 0, align: e.align ?? 'left', valign: e.valign, wf: e.wf }];
+      return [{ kind: 'text', p: e.p, text: e.text, size: e.size, angle: e.angle ?? 0, align: e.align ?? 'left', valign: e.valign, wf: e.wf, style: e.style }];
     case 'dim':
       return linearDimPrims(e, e.textSize ? { ...st, textSize: e.textSize } : st);
     case 'rdim':

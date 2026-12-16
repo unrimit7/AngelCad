@@ -121,6 +121,8 @@ export interface TextEnt extends Base {
   valign?: TextVAlign;
   /** 폭 비율 (기본 1) */
   wf?: number;
+  /** 글자 모양 이름 (doc.textStyles) */
+  style?: string;
 }
 export type TextAlign = 'left' | 'center' | 'right';
 /** base: 글자 바닥선, bottom: 아래로 내려간 획 끝, middle: 글자 높이 가운데, top: 글자 위 */
@@ -189,6 +191,15 @@ export interface CadDoc {
   currentLayer: string;
   /** 선 종류 축척 (대시 길이 배율) */
   ltScale: number;
+  /** 불러온 도면의 글자 모양 (DXF 로 저장할 때 원래 글꼴로 나가게) */
+  textStyles?: TextStyle[];
+}
+
+/** 글자 모양: 이름과 CAD 글꼴 파일 (shx, ttf) */
+export interface TextStyle {
+  name: string;
+  font: string;
+  bigfont?: string;
 }
 
 export function newDoc(): CadDoc {
@@ -230,6 +241,7 @@ export function parseDoc(text: string): CadDoc {
     layers,
     currentLayer: current,
     ltScale: raw.ltScale > 0 ? raw.ltScale : 1,
+    ...(Array.isArray(raw.textStyles) ? { textStyles: raw.textStyles } : {}),
   };
 }
 

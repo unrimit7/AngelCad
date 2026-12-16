@@ -132,6 +132,27 @@ describe('DXF 불러오기', () => {
     expect(back[0].wf).toBeCloseTo(0.75, 9);
   });
 
+  it('글자 모양(STYLE): 원래 글꼴로 다시 저장, 한글 이름은 영문으로, shx 글꼴의 한글 글자는 맑은 고딕', () => {
+    const { doc } = parseDXF(dxf(
+      ...sec('TABLES', 0, 'TABLE', 2, 'STYLE',
+        0, 'STYLE', 2, 'HBRDS', 70, 0, 41, 0.8, 3, 'ROMANS.shx', 4, 'whgtxt.shx',
+        0, 'STYLE', 2, '\\U+AD74\\U+B9BC', 70, 0, 3, '', 4, '', 1001, 'ACAD', 1000, 'Gulim', 1071, 33074,
+        0, 'ENDTAB'),
+      ...sec('ENTITIES',
+        0, 'TEXT', 8, '0', 10, 0, 20, 0, 40, 2, 1, '~20M', 7, 'HBRDS',
+        0, 'TEXT', 8, '0', 10, 0, 20, 0, 40, 2, 1, '\\U+D55C', 7, 'HBRDS',
+        0, 'TEXT', 8, '0', 10, 0, 20, 0, 40, 2, 1, '\\U+D55C', 7, '\\U+AD74\\U+B9BC'),
+      0, 'EOF'));
+    expect(doc.textStyles).toEqual([{ name: 'HBRDS', font: 'ROMANS.shx', bigfont: 'whgtxt.shx' }, { name: '굴림', font: 'gulim.ttc' }]);
+    expect((doc.entities[0] as TextEnt).style).toBe('HBRDS');
+    const out = toDXF(doc);
+    expect(out).toContain('ROMANS.shx');
+    expect(out).toContain('STYLE_2\r\n70\r\n0\r\n40\r\n0\r\n41\r\n1\r\n50\r\n0\r\n71\r\n0\r\n42\r\n2.5\r\n3\r\ngulim.ttc');
+    const sty = [...out.slice(out.indexOf('ENTITIES')).matchAll(/\r\n7\r\n([^\r]+)\r\n/g)].map((m) => m[1]);
+    expect(sty).toEqual(['HBRDS', 'ANGELCAD', 'STYLE_2']);
+    expect(parseDoc(JSON.stringify(doc)).textStyles).toEqual(doc.textStyles);
+  });
+
   it('인치 단위는 mm 로 바꿈', () => {
     const { doc } = parseDXF(dxf(...sec('HEADER', 9, '$INSUNITS', 70, 1), ...sec('ENTITIES', 0, 'LINE', 8, '0', 10, 0, 20, 0, 11, 1, 21, 0), 0, 'EOF'));
     expect((doc.entities[0] as LineEnt).b.x).toBeCloseTo(25.4, 9);

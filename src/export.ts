@@ -121,20 +121,30 @@ export function toDXF(doc: CadDoc): string {
     d.forEach((v) => g(49, v));
   }
   g(0, 'ENDTAB');
-  // 글자 모양: 한글이 ? 로 나오지 않게 트루타입 글꼴(맑은 고딕)
+  // 글자 모양: 기본은 한글이 ? 로 나오지 않게 트루타입 글꼴(맑은 고딕).
+  // 불러온 도면의 글자 모양은 원래 글꼴(shx 등) 그대로 써서 CAD 에서 같은 폭으로 보이게. 이름에 한글이 있으면 영문 이름으로 바꿈
+  const styles = [{ name: TEXT_STYLE, font: 'malgun.ttf', bigfont: '' }];
+  const styleName = new Map<string, string>();
+  (doc.textStyles ?? []).forEach((st, i) => {
+    const name = /^[A-Za-z0-9_$-]+$/.test(st.name) && st.name.toUpperCase() !== TEXT_STYLE ? st.name : `STYLE_${i + 1}`;
+    styleName.set(st.name, name);
+    styles.push({ name, font: st.font, bigfont: st.bigfont ?? '' });
+  });
   g(0, 'TABLE');
   g(2, 'STYLE');
-  g(70, 1);
-  g(0, 'STYLE');
-  g(2, TEXT_STYLE);
-  g(70, 0);
-  g(40, 0);
-  g(41, 1);
-  g(50, 0);
-  g(71, 0);
-  g(42, 2.5);
-  g(3, 'malgun.ttf');
-  g(4, '');
+  g(70, styles.length);
+  for (const st of styles) {
+    g(0, 'STYLE');
+    g(2, st.name);
+    g(70, 0);
+    g(40, 0);
+    g(41, 1);
+    g(50, 0);
+    g(71, 0);
+    g(42, 2.5);
+    g(3, st.font);
+    g(4, st.bigfont);
+  }
   g(0, 'ENDTAB');
   g(0, 'TABLE');
   g(2, 'LAYER');
@@ -244,7 +254,10 @@ export function toDXF(doc: CadDoc): string {
         g(1, dxfText(p.text));
         g(50, (p.angle * 180) / Math.PI);
         if (p.wf && p.wf !== 1) g(41, p.wf);
-        g(7, TEXT_STYLE);
+        // shx 글꼴은 한글 등이 ? 로 나올 수 있어 영문/숫자만 원래 글꼴, 나머지는 맑은 고딕
+        const st = p.style ? doc.textStyles?.find((x) => x.name === p.style) : undefined;
+        const keep = st && (/^[\x20-\x7e]*$/.test(p.text) || !/\.shx$/i.test(st.font));
+        g(7, (keep && styleName.get(st.name)) || TEXT_STYLE);
         const h72 = p.align === 'center' ? 1 : p.align === 'right' ? 2 : 0;
         const v73 = ({ base: 0, bottom: 1, middle: 2, top: 3 } as const)[p.valign ?? 'base'];
         if (h72) g(72, h72);
