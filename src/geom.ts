@@ -1,4 +1,4 @@
-import { baselineShift, isVisible, type TextAlign, type TextVAlign, type CadDoc, type DimEnt, type DimStyle, type Entity, type Pt, type RadDimEnt } from './model';
+import { baselineShift, isVisible, textWidth, type TextAlign, type TextVAlign, type CadDoc, type DimEnt, type DimStyle, type Entity, type Pt, type RadDimEnt } from './model';
 
 import { add, dist, dot, len, mid, mul, norm, perp, polar, sub } from './vec';
 import { curveEnd, curveParam, curvePoint, curveStart, curvesOf, intersectParams, intersectPoints, isLoop, tessellate, type Curve } from './curve';
@@ -220,7 +220,7 @@ export function primsBBox(prims: Prim[]): BBox | null {
     } else if (p.kind === 'poly') p.pts.forEach(addPt);
     else {
       // 글자 대략 크기: 맞춤점 기준 상자를 돌려서 네 모서리
-      const w = p.text.length * p.size * 0.6 * (p.wf ?? 1);
+      const w = textWidth(p.text, p.size, p.wf);
       const x0 = p.align === 'center' ? -w / 2 : p.align === 'right' ? -w : 0;
       const y0 = baselineShift(p.valign, p.size);
       const c = Math.cos(p.angle), s = Math.sin(p.angle);

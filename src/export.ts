@@ -1,4 +1,4 @@
-import { baselineShift, effStyle, isVisible, layerOf, LINETYPES, nearestAci, paperColor, type CadDoc, type Entity, type Linetype } from './model';
+import { baselineShift, effStyle, textWidth, isVisible, layerOf, LINETYPES, nearestAci, paperColor, type CadDoc, type Entity, type Linetype } from './model';
 import { docBBox, entityPrims, type Prim } from './geom';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -233,8 +233,12 @@ export function toDXF(doc: CadDoc): string {
         g(8, lay);
       } else {
         start('TEXT');
-        g(10, p.p.x);
-        g(20, p.p.y);
+        // 10 은 글자 왼쪽 바닥 (어림). 맞춤 정렬을 읽는 프로그램은 11 과 72/73 으로 정확히 다시 맞춤
+        const w = textWidth(p.text, p.size, p.wf);
+        const lx = p.align === 'center' ? -w / 2 : p.align === 'right' ? -w : 0, ly = baselineShift(p.valign, p.size);
+        const ca = Math.cos(p.angle), sa = Math.sin(p.angle);
+        g(10, p.p.x + lx * ca - ly * sa);
+        g(20, p.p.y + lx * sa + ly * ca);
         g(30, 0);
         g(40, p.size);
         g(1, dxfText(p.text));

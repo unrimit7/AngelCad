@@ -126,6 +126,13 @@ export type TextAlign = 'left' | 'center' | 'right';
 /** base: 글자 바닥선, bottom: 아래로 내려간 획 끝, middle: 글자 높이 가운데, top: 글자 위 */
 export type TextVAlign = 'base' | 'bottom' | 'middle' | 'top';
 
+/** 글자 폭 어림 (도면 단위): 한글/한자는 글자 높이만큼, 나머지는 0.6 배 */
+export function textWidth(text: string, size: number, wf = 1): number {
+  let w = 0;
+  for (const ch of text) w += ch.codePointAt(0)! >= 0x2e80 ? 1 : 0.6;
+  return w * size * wf;
+}
+
 /** 세로 맞춤점에서 글자 바닥선까지 (글자 위쪽 방향, 도면 단위) */
 export function baselineShift(v: TextVAlign | undefined, size: number): number {
   return v === 'bottom' ? size / 3 : v === 'middle' ? -size / 2 : v === 'top' ? -size : 0;
