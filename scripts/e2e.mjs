@@ -250,6 +250,40 @@ try {
   await click(70, 50);
   if (await page.evaluate(() => document.querySelector('#props h4').textContent === '선')) fail('숨긴 레이어가 선택됨');
 
+  // ---- 그립 편집 ----
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await cv.click();
+  await type('rec'); await type('0,0'); await type('100,50');
+  await type('l'); await type('100,50'); await type('150,80'); await page.keyboard.press('Escape');
+  await type('c'); await type('200,0'); await type('10');
+  await page.keyboard.press('Escape');
+  await type('z');
+  // 상자로 사각형과 선 선택 → 맞닿은 모서리 그립을 끌면 둘 다 따라옴
+  await page.mouse.move(...Object.values(await at(-5, 85)));
+  await page.mouse.down();
+  await page.mouse.move(...Object.values(await at(155, -5)), { steps: 5 });
+  await page.mouse.up();
+  if ((await page.evaluate(() => window.__mycad.selection())).length !== 2) fail('그립: 상자 선택 ' + (await page.evaluate(() => window.__mycad.selection())).length);
+  await page.mouse.move(...Object.values(await at(100, 50)));
+  await page.mouse.down();
+  await page.mouse.move(...Object.values(await at(120, 20)), { steps: 8 });
+  await page.mouse.up();
+  const [gr, gl] = await ents();
+  if (Math.abs(gr.b.x - 120) > 0.5 || Math.abs(gr.b.y - 20) > 0.5 || Math.abs(gl.a.x - gr.b.x) > 1e-9 || Math.abs(gl.a.y - gr.b.y) > 1e-9) fail('그립 끌기 ' + JSON.stringify([gr, gl]));
+  // 원: 사분점 그립을 클릭해 잡고 길이<각도 입력 → 반지름
+  await page.keyboard.press('Escape');
+  await click(200, 10);
+  await click(210, 0);
+  await page.mouse.move(...Object.values(await at(222, 8)));
+  await page.screenshot({ path: 'scripts/shot-grip.png' });
+  await type('15<0');
+  const gc = await last();
+  if (gc.type !== 'circle' || Math.abs(gc.r - 25) > 1e-9) fail('그립 좌표 입력 ' + JSON.stringify(gc));
+  // 실행취소 한 번에 되돌아감
+  await page.keyboard.press('Control+z');
+  if ((await last()).r !== 10) fail('그립 실행취소');
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {

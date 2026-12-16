@@ -12,6 +12,7 @@ import {
   pickOn, rotation, sharedVertex, transformEntity, trimEntity, type Xform,
 } from './edit';
 import { hangulToKeys } from './hangul';
+import { gripsOf, moveGrip } from './grip';
 import { toDXF, toSVG } from './export';
 import type { View3D } from './view3d';
 
@@ -54,6 +55,8 @@ let filletAskR = false;
 let filletPoly = false; // 모깎기: 연속선 전체 모서리
 let filletFirst: { e: Entity; p: Pt } | null = null;
 let mirrorAsk = false; // 대칭: 원본 삭제 여부 묻는 중
+/** 그립 편집 중: base 는 잡은 그립 위치, items 는 그 위치에 그립이 있는 선택 도형들 */
+let gripDrag: { base: Pt; items: { id: string; ref: string }[]; start: Pt; moved: boolean } | null = null;
 const view = { cx: 0, cy: 0, scale: 3 }; // scale: 화면 px / mm
 const toggles = { grid: true, gridSnap: false, osnap: true, ortho: false };
 let cursor: Pt = { x: 0, y: 0 }; // 스냅 적용된 커서 (world)
@@ -163,6 +166,7 @@ function setTool(t: Tool) {
   filletPoly = false;
   filletFirst = null;
   mirrorAsk = false;
+  gripDrag = null;
   document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
   if (NEEDS_SEL.includes(t)) picking = selection.size === 0;
   else if (t !== 'select') selection.clear();
@@ -226,6 +230,63 @@ function objPickMode(): boolean {
 function replaceEntity(id: string, ...withEnts: Entity[]) {
   const i = doc.entities.findIndex((x) => x.id === id);
   if (i >= 0) doc.entities.splice(i, 1, ...withEnts);
+}
+
+// ---------------- 그립 편집 ----------------
+const GRIP_PX = 7; // 그립 상자 크기와 잡히는 거리 (화면 px)
+const MAX_GRIP_ENTS = 200;
+
+/** 그립을 보여줄 도형 (선택 도구에서 고른 것) */
+function gripEnts(): Entity[] {
+  if (tool !== 'select' || picking || !selection.size || selection.size > MAX_GRIP_ENTS) return [];
+  return visEnts().filter((e) => selection.has(e.id));
+}
+
+/** 화면 점 s 근처의 그립 위치 */
+function gripAt(s: Pt): Pt | null {
+  let best: Pt | null = null, bd = GRIP_PX;
+  for (const e of gripEnts()) {
+    for (const g of gripsOf(e)) {
+      const d = dist(toScreen(g.p), s);
+      if (d <= bd) [bd, best] = [d, g.p];
+    }
+  }
+  return best;
+}
+
+/** 그립을 잡음: 같은 위치에 그립이 있는 선택 도형을 함께 편집 (맞닿은 끝점 같이 늘이기) */
+function startGrip(base: Pt, s: Pt) {
+  const items: { id: string; ref: string }[] = [];
+  const tol = 1e-6 * Math.max(1, Math.abs(base.x), Math.abs(base.y));
+  for (const e of gripEnts()) {
+    const g = gripsOf(e).find((x) => dist(x.p, base) <= tol);
+    if (g) items.push({ id: e.id, ref: g.ref });
+  }
+  gripDrag = { base, items, start: s, moved: false };
+  promptEl.textContent = '그립: 새 위치 클릭 또는 끌어 놓기 (@x,y 입력 가능, Esc 취소)';
+}
+
+function gripPreview(p: Pt): Entity[] {
+  if (!gripDrag) return [];
+  return gripDrag.items.flatMap(({ id, ref }) => {
+    const e = doc.entities.find((x) => x.id === id);
+    return e ? [moveGrip(e, ref, p)] : [];
+  });
+}
+
+function finishGrip(p: Pt) {
+  if (!gripDrag) return;
+  const moved = gripPreview(p);
+  const same = dist(p, gripDrag.base) < 1e-12;
+  gripDrag = null;
+  if (moved.length && !same) commit(() => { for (const e of moved) replaceEntity(e.id, e); });
+  updatePrompt();
+}
+
+function cancelGrip() {
+  gripDrag = null;
+  updatePrompt();
+  draw();
 }
 
 function filletClick() {
@@ -475,6 +536,7 @@ function finishPolyline(closed: boolean) {
 
 /** Enter / Space / 오른쪽 클릭: 현재 명령 끝내기 (AutoCAD 처럼). 명령이 없으면 repeat 일 때 마지막 명령 다시 실행 */
 function finishCommand(repeat = true) {
+  if (gripDrag) return cancelGrip();
   if (picking) {
     if (!selection.size) return setTool('select');
     picking = false;
@@ -504,6 +566,7 @@ function finishCommand(repeat = true) {
 }
 
 function cancel() {
+  if (gripDrag) return cancelGrip();
   if (tool === 'select') {
     selection.clear();
     renderProps();
@@ -525,6 +588,11 @@ function submitCmd() {
     return;
   }
   if (!raw) return finishCommand();
+  if (gripDrag) {
+    const gp = parseCoord(raw, gripDrag.base, cursor);
+    if (gp) return finishGrip(gp);
+    return toast(`그립: 좌표를 입력하세요 (@x,y, 길이<각도, 길이)`);
+  }
   const key = hangulToKeys(raw).toLowerCase();
   const isNum = /^[-+]?(\d+\.?\d*|\.\d+)$/.test(raw);
   const back = () => { updatePrompt(); draw(); };
@@ -581,8 +649,8 @@ function updateCursor(screen: Pt) {
   rawCursor = toWorld(screen);
   let p = rawCursor;
   snap = null;
-  const last = pts[pts.length - 1];
-  const pointInput = tool !== 'select' && !objPickMode();
+  const last = gripDrag ? gripDrag.base : pts[pts.length - 1];
+  const pointInput = !!gripDrag || (tool !== 'select' && !objPickMode());
   if (ctrlDown && pointInput) {
     // Ctrl 맞춤은 다른 스냅보다 우선
     const tol = 15 / view.scale;
@@ -600,7 +668,7 @@ function updateCursor(screen: Pt) {
     }
   }
   if (!snap && toggles.gridSnap) p = snapToGrid(p, gridStep());
-  if (!snap && last && (toggles.ortho || shiftDown) && ['line', 'polyline', 'move', 'copy', 'rotate', 'mirror'].includes(tool)) p = ortho(last, p);
+  if (!snap && last && (toggles.ortho || shiftDown) && (!!gripDrag || ['line', 'polyline', 'move', 'copy', 'rotate', 'mirror'].includes(tool))) p = ortho(last, p);
   cursor = p;
   $('#coords').textContent = `${fmt(p.x, 2)}, ${fmt(p.y, 2)}`;
 }
@@ -782,6 +850,25 @@ function draw() {
   if (pv) drawPrims(entityPrims(pv, doc.dimStyle), COLORS.prev);
   if (pickedCircle) drawPrims(entityPrims(pickedCircle, doc.dimStyle), COLORS.sel, true);
 
+  // 그립과 그립 편집 미리보기
+  if (gripDrag) {
+    for (const e of gripPreview(cursor)) drawPrims(entityPrims(e, doc.dimStyle), COLORS.prev);
+    drawPrims([{ kind: 'seg', a: gripDrag.base, b: cursor }], COLORS.prev, true);
+  }
+  const hover = !gripDrag && mouseScreen ? gripAt(mouseScreen) : null;
+  for (const e of gripEnts()) {
+    for (const g of gripsOf(e)) {
+      const s = toScreen(g.p);
+      const hot = gripDrag && dist(g.p, gripDrag.base) < 1e-9;
+      ctx.fillStyle = hot ? '#ff3b3b' : hover && dist(g.p, hover) < 1e-9 ? '#ff8fb0' : '#2f7bff';
+      ctx.strokeStyle = '#e6eaef';
+      ctx.lineWidth = 1;
+      const h = GRIP_PX / 2 + 0.5;
+      ctx.fillRect(s.x - h, s.y - h, h * 2, h * 2);
+      ctx.strokeRect(s.x - h, s.y - h, h * 2, h * 2);
+    }
+  }
+
   // 선택 상자
   if (boxStart && mouseScreen) {
     const s = boxStart.s;
@@ -844,7 +931,7 @@ function draw() {
     ctx.strokeStyle = 'rgba(255,255,255,0.75)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    const box = tool === 'select' || objPickMode();
+    const box = !gripDrag && (tool === 'select' || objPickMode());
     const L = box ? 8 : 22;
     ctx.moveTo(s.x - L, s.y + 0.5);
     ctx.lineTo(s.x + L, s.y + 0.5);
@@ -858,8 +945,8 @@ function draw() {
 
 /** 커서 옆 길이/각도 표시 */
 function updateDyn() {
-  const last = pts[pts.length - 1];
-  if (!mouseScreen || !last || picking || mirrorAsk || !['line', 'polyline', 'rect', 'circle', 'move', 'copy', 'rotate', 'mirror', 'offset'].includes(tool)) {
+  const last = gripDrag ? gripDrag.base : pts[pts.length - 1];
+  if (!mouseScreen || !last || picking || mirrorAsk || (!gripDrag && !['line', 'polyline', 'rect', 'circle', 'move', 'copy', 'rotate', 'mirror', 'offset'].includes(tool))) {
     dyn.style.display = 'none';
     return;
   }
@@ -1255,6 +1342,19 @@ canvas.addEventListener('pointerdown', (ev) => {
     return;
   }
   if (ev.button !== 0) return;
+  // 그립 편집: 잡은 상태에서 클릭하면 그 자리로
+  if (gripDrag) {
+    updateCursor(s);
+    finishGrip(cursor);
+    return;
+  }
+  const g = !ev.shiftKey && !ev.ctrlKey ? gripAt(s) : null;
+  if (g) {
+    startGrip(g, s);
+    updateCursor(s);
+    draw();
+    return;
+  }
   updateCursor(s);
   if (tool === 'select' || picking) {
     const tol = 6 / view.scale;
@@ -1309,6 +1409,7 @@ canvas.addEventListener('pointermove', (ev) => {
     view.cx = panning.cx - (s.x - panning.sx) / view.scale;
     view.cy = panning.cy + (s.y - panning.sy) / view.scale;
   }
+  if (gripDrag && dist(s, gripDrag.start) > 4) gripDrag.moved = true;
   updateCursor(s);
   draw();
 });
@@ -1320,6 +1421,8 @@ function endPointer(ev: PointerEvent) {
     return;
   }
   panning = null;
+  // 그립을 끌어 놓았으면 끝. 제자리 클릭이면 다음 클릭까지 잡은 상태 유지 (AutoCAD 방식)
+  if (gripDrag?.moved && ev.type === 'pointerup') finishGrip(cursor);
   if (boxStart && mouseScreen) {
     const s = boxStart.s;
     if (Math.abs(mouseScreen.x - s.x) > 4 || Math.abs(mouseScreen.y - s.y) > 4) {
@@ -1624,4 +1727,4 @@ renderLayerSel();
 fitView();
 void viewMode;
 // 테스트용 핸들
-(window as unknown as { __mycad: unknown }).__mycad = { get doc() { return doc; }, view, toScreen };
+(window as unknown as { __mycad: unknown }).__mycad = { get doc() { return doc; }, selection: () => [...selection], view, toScreen };
