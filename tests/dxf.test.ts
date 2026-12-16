@@ -69,8 +69,17 @@ describe('DXF 불러오기', () => {
     expect(skipped).toEqual({ HATCH: 2 });
   });
 
-  it('DXF 가 아니면 오류', () => {
-    expect(() => parseDXF('hello')).toThrow();
+  it('DXF 가 아니면 오류, 바이너리 DXF 와 DWG 는 따로 알림', () => {
+    expect(() => parseDXF('hello')).toThrow(/hello/);
+    expect(() => parseDXF('AutoCAD Binary DXF\r\n\x1a\0')).toThrow(/바이너리/);
+    expect(() => parseDXF('AC1032\0\0')).toThrow(/DWG/);
+  });
+
+  it('빈 줄이 끼어 있거나 SECTION 이 없어도 읽음, UTF-16 도 읽음', () => {
+    const t = '\n  0\nLINE\n  8\n0\n 10\n0\n 20\n0\n 11\n5\n 21\n0\n  0\nEOF\n';
+    expect(parseDXF(t).doc.entities[0]).toMatchObject({ type: 'line', b: { x: 5, y: 0 } });
+    const u16 = new Uint8Array([0xff, 0xfe, ...[...'0\nEOF'].flatMap((c) => [c.charCodeAt(0), 0])]);
+    expect(decodeDXF(u16.buffer)).toBe('0\nEOF');
   });
 
   it('AngelCAD 가 내보낸 DXF 를 다시 읽음 (호, 둥근 연속선, 레이어)', () => {
@@ -108,7 +117,9 @@ describe('DXF 불러오기', () => {
 
 describe('샘플 DXF (samples/sample-flange.dxf)', () => {
   it('CP949 한글, 블록, 치수 블록, 레이어를 모두 읽음', async () => {
-    const { readFileSync } = await import('node:fs');
+    // @types/node 가 없어 타입 검사 없이 불러옴
+    const fsName: string = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsName)) as { readFileSync: (u: URL) => Uint8Array };
     const buf = readFileSync(new URL('../samples/sample-flange.dxf', import.meta.url));
     const { doc, skipped } = parseDXF(decodeDXF(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer));
     expect(skipped).toEqual({});

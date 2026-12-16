@@ -4,14 +4,22 @@ import { normAng } from './curve';
 
 type Rec = { type: string; g: [number, string][] };
 
+/** 불러올 수 있는 도형 종류 */
+const KNOWN = new Set(['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POLYLINE', 'TEXT', 'MTEXT', 'ELLIPSE', 'SPLINE', 'INSERT', 'SOLID', 'TRACE', 'DIMENSION']);
+
 /** 그룹 코드/값 쌍을 0 코드 단위 레코드로 */
 function records(text: string): Rec[] {
   const lines = text.split(/\r\n|\r|\n/);
   const out: Rec[] = [];
   let cur: Rec | null = null;
   for (let i = 0; i + 1 < lines.length; i += 2) {
-    const code = parseInt(lines[i].trim(), 10);
-    if (isNaN(code)) continue;
+    const c = lines[i].trim();
+    // 코드 줄이 아니면(빈 줄이 끼어 있는 등) 한 줄만 건너뛰어 짝을 다시 맞춤
+    if (!/^-?\d+$/.test(c)) {
+      i -= 1;
+      continue;
+    }
+    const code = parseInt(c, 10);
     const v = lines[i + 1].replace(/^\s+|\s+$/g, '');
     if (code === 0) {
       cur = { type: v, g: [] };
@@ -119,7 +127,16 @@ export function parseDXF(text: string): DxfResult {
     for (i++; i < recs.length && recs[i].type !== 'ENDSEC'; i++) body.push(recs[i]);
     sections.set(name, body);
   }
-  if (!sections.size) throw new Error('DXF 파일 형식이 아니에요 (ASCII DXF 만 열 수 있어요)');
+  if (!sections.size) {
+    // SECTION 없이 도형만 있는 간단한 DXF
+    if (recs.some((r) => KNOWN.has(r.type))) sections.set('ENTITIES', recs);
+    else {
+      const head = text.slice(0, 40).replace(/\s+/g, ' ').trim();
+      if (/^AutoCAD Binary DXF/.test(text)) throw new Error('바이너리 DXF 예요. CAD 에서 ASCII(텍스트) DXF 로 다시 저장해 주세요');
+      if (/^AC10\d\d/.test(text)) throw new Error('DWG 파일이에요. CAD 에서 DXF 로 저장한 파일을 열어 주세요');
+      throw new Error(`DXF 파일 형식이 아니에요 (파일 시작: "${head}")`);
+    }
+  }
 
   // 단위 → mm
   const header = sections.get('HEADER') ?? [];
@@ -347,6 +364,10 @@ function addPoly(pts: Pt[], bulges: number[], closed: boolean, push: (e: Entity)
 
 /** 파일 바이트를 글자로: UTF-8 이 아니면 한국어 Windows 코드(CP949)로 */
 export function decodeDXF(buf: ArrayBuffer): string {
+  const b = new Uint8Array(buf.slice(0, 2));
+  // UTF-16 (메모장 '유니코드' 저장 등)
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(buf);
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(buf);
   } catch {
