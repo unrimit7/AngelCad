@@ -1,4 +1,4 @@
-import { isVisible, type CadDoc, type DimEnt, type DimStyle, type Entity, type Pt, type RadDimEnt } from './model';
+import { baselineShift, isVisible, type TextAlign, type TextVAlign, type CadDoc, type DimEnt, type DimStyle, type Entity, type Pt, type RadDimEnt } from './model';
 
 import { add, dist, dot, len, mid, mul, norm, perp, polar, sub } from './vec';
 import { curveEnd, curveParam, curvePoint, curveStart, curvesOf, intersectParams, intersectPoints, isLoop, tessellate, type Curve } from './curve';
@@ -82,7 +82,7 @@ export type Prim =
   | { kind: 'seg'; a: Pt; b: Pt }
   | { kind: 'circle'; c: Pt; r: number }
   | { kind: 'poly'; pts: Pt[]; closed: boolean; fill?: boolean }
-  | { kind: 'text'; p: Pt; text: string; size: number; angle: number; align: 'left' | 'center' };
+  | { kind: 'text'; p: Pt; text: string; size: number; angle: number; align: TextAlign; valign?: TextVAlign; wf?: number };
 
 function arrow(tip: Pt, dir: Pt, size: number): Prim {
   // dir: 화살표가 가리키는 방향 (단위벡터)
@@ -182,7 +182,7 @@ export function entityPrims(e: Entity, st: DimStyle): Prim[] {
     case 'circle':
       return [{ kind: 'circle', c: e.c, r: e.r }];
     case 'text':
-      return [{ kind: 'text', p: e.p, text: e.text, size: e.size, angle: e.angle ?? 0, align: 'left' }];
+      return [{ kind: 'text', p: e.p, text: e.text, size: e.size, angle: e.angle ?? 0, align: e.align ?? 'left', valign: e.valign, wf: e.wf }];
     case 'dim':
       return linearDimPrims(e, e.textSize ? { ...st, textSize: e.textSize } : st);
     case 'rdim':
@@ -219,11 +219,12 @@ export function primsBBox(prims: Prim[]): BBox | null {
       addPt({ x: p.c.x + p.r, y: p.c.y + p.r });
     } else if (p.kind === 'poly') p.pts.forEach(addPt);
     else {
-      // 글자 대략 크기
-      const w = p.text.length * p.size * 0.6;
-      const x0 = p.align === 'center' ? p.p.x - w / 2 : p.p.x;
-      addPt({ x: x0, y: p.p.y });
-      addPt({ x: x0 + w, y: p.p.y + p.size });
+      // 글자 대략 크기: 맞춤점 기준 상자를 돌려서 네 모서리
+      const w = p.text.length * p.size * 0.6 * (p.wf ?? 1);
+      const x0 = p.align === 'center' ? -w / 2 : p.align === 'right' ? -w : 0;
+      const y0 = baselineShift(p.valign, p.size);
+      const c = Math.cos(p.angle), s = Math.sin(p.angle);
+      for (const [x, y] of [[x0, y0], [x0 + w, y0], [x0, y0 + p.size], [x0 + w, y0 + p.size]]) addPt({ x: p.p.x + x * c - y * s, y: p.p.y + x * s + y * c });
     }
   }
   return b;

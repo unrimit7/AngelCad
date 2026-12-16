@@ -1,5 +1,5 @@
 // DXF 불러오기: 선, 원, 호, 연속선, 글자, 타원·스플라인(근사), 블록 삽입을 AngelCAD 도면으로 변환
-import { DEFAULT_COLOR, newDoc, newId, PALETTE, type CadDoc, type Entity, type Layer, type Linetype, type Pt } from './model';
+import { DEFAULT_COLOR, newDoc, newId, PALETTE, type CadDoc, type Entity, type Layer, type Linetype, type Pt, type TextAlign, type TextEnt, type TextVAlign } from './model';
 import { normAng } from './curve';
 
 type Rec = { type: string; g: [number, string][] };
@@ -73,7 +73,8 @@ export function dxfString(s: string, mtext = false): string {
   t = t.replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%%/g, '%').replace(/%%[uUoO]/g, '');
   if (mtext) {
     t = t
-      .replace(/\\[Pp]/g, ' ')
+      .replace(/\\p[^;]*;/g, '') // 문단 서식 (\pxqc; 가운데 맞춤 등)
+      .replace(/\\P/g, ' ')
       .replace(/\\[fFHhWwQqTtAaCc][^;]*;/g, '')
       .replace(/\\S([^;]*)[#^/]([^;]*);/g, '$1/$2')
       .replace(/\\[LlOoKk]/g, '')
@@ -297,20 +298,39 @@ export function parseDXF(text: string): DxfResult {
             const dx = num(r, 11, NaN), dy = num(r, 21, NaN);
             a = !isNaN(dx) && !isNaN(dy) ? ang((Math.atan2(dy, dx) * 180) / Math.PI) : ang(num(r, 50));
           }
-          // TEXT 를 맞춤 정렬했으면 정렬점(11)이 실제 위치에 가까움 (왼쪽 아래 기준으로는 근사)
-          const aligned = r.type === 'TEXT' && (num(r, 72) || num(r, 73)) && get(r, 11) !== undefined;
-          let p = aligned ? P(11, 21) : P(10, 20);
-          if (aligned && num(r, 72) === 1) p = { x: p.x - (txt.length * h * 0.6 * Math.cos(a)) / 2, y: p.y - (txt.length * h * 0.6 * Math.sin(a)) / 2 };
-          if (r.type === 'MTEXT') {
-            // 붙는 점(71): 1~3 위, 4~6 가운데, 7~9 아래 → 왼쪽 아래 기준으로 근사
+          // 맞춤 정렬은 정렬점과 맞춤 방식을 그대로 가져가서 글꼴 폭이 달라도 표 칸에 맞게 함
+          let p = P(10, 20);
+          let align: TextAlign = 'left', valign: TextVAlign = 'base';
+          let wf = r.type === 'TEXT' ? num(r, 41, 1) || 1 : 1;
+          if (r.type === 'TEXT') {
+            const h72 = num(r, 72), v73 = num(r, 73);
+            if ((h72 || v73) && get(r, 11) !== undefined) {
+              const q = P(11, 21);
+              if (h72 === 3 || h72 === 5) {
+                // 맞춤(3)/채움(5): 두 점 사이 가운데, 방향은 두 점을 잇는 쪽
+                a = Math.atan2(q.y - p.y, q.x - p.x);
+                const L = Math.hypot(q.x - p.x, q.y - p.y);
+                if (h72 === 5 && txt.length) wf = L / (txt.length * h * 0.6);
+                p = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+                align = 'center';
+              } else {
+                p = q;
+                align = h72 === 1 || h72 === 4 ? 'center' : h72 === 2 ? 'right' : 'left';
+                valign = h72 === 4 ? 'middle' : (['base', 'bottom', 'middle', 'top'] as const)[v73] ?? 'base';
+              }
+            }
+          } else {
+            // MTEXT 붙는 점(71): 1~3 위, 4~6 가운데, 7~9 아래 / 왼쪽, 가운데, 오른쪽
             const ap = num(r, 71, 1);
             const row = Math.floor((ap - 1) / 3), col = (ap - 1) % 3;
-            const w = txt.length * h * 0.6;
-            const dx = -w * (col / 2), dy = -h * (row === 0 ? 1 : row === 1 ? 0.5 : 0);
-            p = { x: p.x + dx * Math.cos(a) - dy * Math.sin(a), y: p.y + dx * Math.sin(a) + dy * Math.cos(a) };
+            align = (['left', 'center', 'right'] as const)[col] ?? 'left';
+            valign = (['top', 'middle', 'base'] as const)[row] ?? 'top';
           }
-          const t: Entity = { id: newId(), type: 'text', p, text: txt, size: h };
+          const t: TextEnt = { id: newId(), type: 'text', p, text: txt, size: h };
           if (Math.abs(a) > 1e-9) t.angle = a;
+          if (align !== 'left') t.align = align;
+          if (valign !== 'base') t.valign = valign;
+          if (Math.abs(wf - 1) > 1e-9) t.wf = wf;
           push(t);
           break;
         }

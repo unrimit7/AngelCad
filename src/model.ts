@@ -116,6 +116,19 @@ export interface TextEnt extends Base {
   size: number;
   /** 회전 각도 (라디안) */
   angle?: number;
+  /** p 가 글자의 어디인지: 가로(기본 왼쪽), 세로(기본 글자 바닥선). CAD 의 맞춤 정렬과 같음 */
+  align?: TextAlign;
+  valign?: TextVAlign;
+  /** 폭 비율 (기본 1) */
+  wf?: number;
+}
+export type TextAlign = 'left' | 'center' | 'right';
+/** base: 글자 바닥선, bottom: 아래로 내려간 획 끝, middle: 글자 높이 가운데, top: 글자 위 */
+export type TextVAlign = 'base' | 'bottom' | 'middle' | 'top';
+
+/** 세로 맞춤점에서 글자 바닥선까지 (글자 위쪽 방향, 도면 단위) */
+export function baselineShift(v: TextVAlign | undefined, size: number): number {
+  return v === 'bottom' ? size / 3 : v === 'middle' ? -size / 2 : v === 'top' ? -size : 0;
 }
 
 /** 치수가 붙은 도형의 점: 도형 id 와 그 도형의 그립 이름 (grip.ts) */

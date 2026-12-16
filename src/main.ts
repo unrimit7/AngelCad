@@ -1,6 +1,6 @@
 import './style.css';
 import {
-  cloneEntity, DEFAULT_COLOR, effStyle, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc,
+  baselineShift, cloneEntity, DEFAULT_COLOR, effStyle, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc,
   type CadDoc, type Entity, type Linetype, type Pt,
 } from './model';
 import {
@@ -742,7 +742,8 @@ function drawPrims(prims: Prim[], color: string, dashed = false, dash: number[] 
       ctx.font = `${px}px 'Malgun Gothic', sans-serif`;
       ctx.textAlign = p.align;
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(p.text, 0, 0);
+      if (p.wf && p.wf !== 1) ctx.scale(p.wf, 1);
+      ctx.fillText(p.text, 0, -baselineShift(p.valign, p.size) * view.scale);
       ctx.restore();
     }
   }
@@ -1339,7 +1340,8 @@ function exportPNG() {
         g.rotate(-p.angle);
         g.font = `${p.size * k}px 'Malgun Gothic', sans-serif`;
         g.textAlign = p.align;
-        g.fillText(p.text, 0, 0);
+        if (p.wf && p.wf !== 1) g.scale(p.wf, 1);
+        g.fillText(p.text, 0, -baselineShift(p.valign, p.size) * k);
         g.restore();
       }
     }

@@ -1,4 +1,4 @@
-import { effStyle, isVisible, layerOf, LINETYPES, nearestAci, paperColor, type CadDoc, type Entity, type Linetype } from './model';
+import { baselineShift, effStyle, isVisible, layerOf, LINETYPES, nearestAci, paperColor, type CadDoc, type Entity, type Linetype } from './model';
 import { docBBox, entityPrims, type Prim } from './geom';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -47,8 +47,9 @@ function primSVG(p: Prim, X: (v: number) => string, Y: (v: number) => string): s
     }
     case 'text': {
       const deg = n((-p.angle * 180) / Math.PI);
-      const anchor = p.align === 'center' ? 'middle' : 'start';
-      return `<text x="${X(p.p.x)}" y="${Y(p.p.y)}" font-size="${n(p.size)}" text-anchor="${anchor}" fill="currentColor" stroke="none" transform="rotate(${deg} ${X(p.p.x)} ${Y(p.p.y)})">${esc(p.text)}</text>`;
+      const anchor = p.align === 'center' ? 'middle' : p.align === 'right' ? 'end' : 'start';
+      const wf = p.wf && p.wf !== 1 ? ` scale(${n(p.wf)} 1)` : '';
+      return `<text x="0" y="${n(-baselineShift(p.valign, p.size))}" font-size="${n(p.size)}" text-anchor="${anchor}" fill="currentColor" stroke="none" transform="translate(${X(p.p.x)} ${Y(p.p.y)}) rotate(${deg})${wf}">${esc(p.text)}</text>`;
     }
   }
 }
@@ -238,13 +239,17 @@ export function toDXF(doc: CadDoc): string {
         g(40, p.size);
         g(1, dxfText(p.text));
         g(50, (p.angle * 180) / Math.PI);
+        if (p.wf && p.wf !== 1) g(41, p.wf);
         g(7, TEXT_STYLE);
-        if (p.align === 'center') {
-          g(72, 1);
+        const h72 = p.align === 'center' ? 1 : p.align === 'right' ? 2 : 0;
+        const v73 = ({ base: 0, bottom: 1, middle: 2, top: 3 } as const)[p.valign ?? 'base'];
+        if (h72) g(72, h72);
+        if (h72 || v73) {
           g(11, p.p.x);
           g(21, p.p.y);
           g(31, 0);
         }
+        if (v73) g(73, v73);
       }
     }
   }

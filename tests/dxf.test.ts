@@ -110,6 +110,28 @@ describe('DXF 불러오기', () => {
     expect(t.angle).toBeCloseTo(Math.PI / 2, 9);
   });
 
+  it('글자 맞춤 정렬(72/73), 폭 비율(41), MTEXT 붙는 점과 문단 서식, DXF 로 다시 저장해도 유지', () => {
+    expect(dxfString('\\pxqc;450W', true)).toBe('450W');
+    const { doc } = parseDXF(dxf(...sec('ENTITIES',
+      0, 'TEXT', 8, '0', 10, 0, 20, 0, 40, 2, 1, 'A', 41, 0.75, 72, 1, 11, 10, 21, 5, 73, 2,
+      0, 'TEXT', 8, '0', 10, 0, 20, 0, 40, 2, 1, 'B', 72, 2, 11, 20, 21, 5,
+      0, 'TEXT', 8, '0', 10, 0, 20, 0, 40, 2, 1, 'C', 72, 4, 11, 30, 21, 5,
+      0, 'MTEXT', 8, '0', 10, 40, 20, 5, 40, 2, 71, 5, 1, 'D'), 0, 'EOF'));
+    const [a, b, c, d] = doc.entities as TextEnt[];
+    expect(a).toMatchObject({ p: P(10, 5), align: 'center', valign: 'middle', wf: 0.75 });
+    expect(b).toMatchObject({ p: P(20, 5), align: 'right' });
+    expect(b.valign).toBeUndefined();
+    expect(c).toMatchObject({ p: P(30, 5), align: 'center', valign: 'middle' });
+    expect(d).toMatchObject({ p: P(40, 5), align: 'center', valign: 'middle' });
+    const back = parseDXF(toDXF(doc)).doc.entities as TextEnt[];
+    back.forEach((e, i) => {
+      const o = doc.entities[i] as TextEnt;
+      near(e.p, o.p);
+      expect([e.align, e.valign]).toEqual([o.align, o.valign]);
+    });
+    expect(back[0].wf).toBeCloseTo(0.75, 9);
+  });
+
   it('인치 단위는 mm 로 바꿈', () => {
     const { doc } = parseDXF(dxf(...sec('HEADER', 9, '$INSUNITS', 70, 1), ...sec('ENTITIES', 0, 'LINE', 8, '0', 10, 0, 20, 0, 11, 1, 21, 0), 0, 'EOF'));
     expect((doc.entities[0] as LineEnt).b.x).toBeCloseTo(25.4, 9);
