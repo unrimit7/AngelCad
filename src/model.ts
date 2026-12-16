@@ -123,6 +123,8 @@ export interface TextEnt extends Base {
   wf?: number;
   /** 글자 모양 이름 (doc.textStyles) */
   style?: string;
+  /** 불러온 도면에서 잰 실제 글자 폭 ÷ (크기 × 폭 비율). 글자를 고치면 지움 */
+  tw?: number;
 }
 export type TextAlign = 'left' | 'center' | 'right';
 /** base: 글자 바닥선, bottom: 아래로 내려간 획 끝, middle: 글자 높이 가운데, top: 글자 위 */

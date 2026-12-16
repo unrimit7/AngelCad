@@ -692,6 +692,14 @@ function updateCursor(screen: Pt) {
 const COLORS = { bg: '#1e2229', ent: '#e6eaef', dim: '#6cc8ff', sel: '#ffb020', prev: '#7dffa8', grid: '#2a3038', grid2: '#353d48', axisX: '#7a3b3b', axisY: '#3b7a4a', solid: '#9fd0ff' };
 
 /** 선 종류의 대시를 화면 px 로. 너무 촘촘하면 실선 */
+/** 글자 가로 배율: 불러온 글자는 원래 폭(tw)에 맞추되, 앞뒤 빈칸 등으로 너무 늘거나 줄지 않게 폭 비율의 0.6~1.4 배 */
+function fitScale(p: { text: string; size: number; wf?: number; tw?: number }, k: number, measured: number): number {
+  const wf = p.wf ?? 1;
+  if (!p.tw || !(measured > 0)) return wf;
+  const s = (p.tw * p.size * wf * k) / measured;
+  return Math.min(wf * 1.4, Math.max(wf * 0.6, s));
+}
+
 function screenDash(dash: number[], k: number): number[] {
   const d = dash.map((v) => v * k);
   return d.length && d.reduce((a, b) => a + b, 0) >= 6 ? d : [];
@@ -742,7 +750,9 @@ function drawPrims(prims: Prim[], color: string, dashed = false, dash: number[] 
       ctx.font = `${textEm(p.text, p.size) * view.scale}px 'Malgun Gothic', sans-serif`;
       ctx.textAlign = p.align;
       ctx.textBaseline = 'alphabetic';
-      if (p.wf && p.wf !== 1) ctx.scale(p.wf, 1);
+      // 불러온 글자는 원래 도면의 글자 폭(tw)에 맞춰 가로로 늘이거나 줄임
+      const sx = fitScale(p, view.scale, ctx.measureText(p.text).width);
+      if (isFinite(sx) && sx > 0 && sx !== 1) ctx.scale(sx, 1);
       ctx.fillText(p.text, 0, -baselineShift(p.valign, p.size) * view.scale);
       ctx.restore();
     }
@@ -1187,7 +1197,10 @@ function applyProp(key: string, input: HTMLInputElement) {
     }
     const e = sel[0];
     if (key === 'closed' && e.type === 'polyline') e.closed = input.checked;
-    else if (key === 'text' && e.type === 'text') e.text = input.value;
+    else if (key === 'text' && e.type === 'text') {
+      e.text = input.value;
+      delete e.tw;
+    }
     else if (isNaN(v)) return;
     else if (e.type === 'line') {
       if (key === 'len' || key === 'ang') {
@@ -1340,7 +1353,8 @@ function exportPNG() {
         g.rotate(-p.angle);
         g.font = `${textEm(p.text, p.size) * k}px 'Malgun Gothic', sans-serif`;
         g.textAlign = p.align;
-        if (p.wf && p.wf !== 1) g.scale(p.wf, 1);
+        const sx = fitScale(p, k, g.measureText(p.text).width);
+        if (isFinite(sx) && sx > 0 && sx !== 1) g.scale(sx, 1);
         g.fillText(p.text, 0, -baselineShift(p.valign, p.size) * k);
         g.restore();
       }

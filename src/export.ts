@@ -244,7 +244,8 @@ export function toDXF(doc: CadDoc): string {
       } else {
         start('TEXT');
         // 10 은 글자 왼쪽 바닥 (어림). 맞춤 정렬을 읽는 프로그램은 11 과 72/73 으로 정확히 다시 맞춤
-        const w = textWidth(p.text, p.size, p.wf);
+        // 불러온 글자는 원래 도면에서 잰 폭으로 (캐디안은 이 시작점 그대로 그림)
+        const w = p.tw ? p.tw * p.size * (p.wf ?? 1) : textWidth(p.text, p.size, p.wf);
         const lx = p.align === 'center' ? -w / 2 : p.align === 'right' ? -w : 0, ly = baselineShift(p.valign, p.size);
         const ca = Math.cos(p.angle), sa = Math.sin(p.angle);
         g(10, p.p.x + lx * ca - ly * sa);
@@ -254,10 +255,7 @@ export function toDXF(doc: CadDoc): string {
         g(1, dxfText(p.text));
         g(50, (p.angle * 180) / Math.PI);
         if (p.wf && p.wf !== 1) g(41, p.wf);
-        // shx 글꼴은 한글 등이 ? 로 나올 수 있어 영문/숫자만 원래 글꼴, 나머지는 맑은 고딕
-        const st = p.style ? doc.textStyles?.find((x) => x.name === p.style) : undefined;
-        const keep = st && (/^[\x20-\x7e]*$/.test(p.text) || !/\.shx$/i.test(st.font));
-        g(7, (keep && styleName.get(st.name)) || TEXT_STYLE);
+        g(7, (p.style && styleName.get(p.style)) || TEXT_STYLE);
         const h72 = p.align === 'center' ? 1 : p.align === 'right' ? 2 : 0;
         const v73 = ({ base: 0, bottom: 1, middle: 2, top: 3 } as const)[p.valign ?? 'base'];
         if (h72) g(72, h72);

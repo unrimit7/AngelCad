@@ -20,7 +20,8 @@ function records(text: string): Rec[] {
       continue;
     }
     const code = parseInt(c, 10);
-    const v = lines[i + 1].replace(/^\s+|\s+$/g, '');
+    // 글자 내용(1, 3)은 앞뒤 빈칸도 위치의 일부라 그대로 둠
+    const v = code === 1 || code === 3 ? lines[i + 1] : lines[i + 1].replace(/^\s+|\s+$/g, '');
     if (code === 0) {
       cur = { type: v, g: [] };
       out.push(cur);
@@ -319,6 +320,7 @@ export function parseDXF(text: string): DxfResult {
           let p = P(10, 20);
           let align: TextAlign = 'left', valign: TextVAlign = 'base';
           let wf = r.type === 'TEXT' ? num(r, 41, 1) || 1 : 1;
+          let tw = 0;
           if (r.type === 'TEXT') {
             const h72 = num(r, 72), v73 = num(r, 73);
             if ((h72 || v73) && get(r, 11) !== undefined) {
@@ -331,6 +333,10 @@ export function parseDXF(text: string): DxfResult {
                 p = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
                 align = 'center';
               } else {
+                // 원래 도면이 계산해 둔 시작점(10)과 정렬점(11) 사이로 실제 글자 폭을 잼
+                const d = (q.x - p.x) * Math.cos(a) + (q.y - p.y) * Math.sin(a);
+                const k = h72 === 1 || h72 === 4 ? 2 : h72 === 2 ? 1 : 0;
+                if (k && d > 1e-9) tw = (d * k) / (h * wf);
                 p = q;
                 align = h72 === 1 || h72 === 4 ? 'center' : h72 === 2 ? 'right' : 'left';
                 valign = h72 === 4 ? 'middle' : (['base', 'bottom', 'middle', 'top'] as const)[v73] ?? 'base';
@@ -348,6 +354,7 @@ export function parseDXF(text: string): DxfResult {
           if (align !== 'left') t.align = align;
           if (valign !== 'base') t.valign = valign;
           if (Math.abs(wf - 1) > 1e-9) t.wf = wf;
+          if (tw) t.tw = Math.round(tw * 1e4) / 1e4;
           const sn = dxfString(get(r, 7) ?? '');
           if (sn && doc.textStyles?.some((x) => x.name === sn)) t.style = sn;
           push(t);

@@ -105,5 +105,7 @@
 - TextEnt 에 align(left/center/right), valign(base/bottom/middle/top), wf(폭 비율). p 는 맞춤점. DXF TEXT 72/73/11/41, MTEXT 71 을 그대로 가져오고 내보낼 때도 씀
 - 그리기는 canvas textAlign + baselineShift(model.ts) 로 맞춤점 기준이라 글꼴 폭이 달라도 표 칸 가운데에 맞음. 72=3/5(맞춤/채움)은 두 점 가운데로 근사
 - MTEXT 의 \p...; 문단 서식은 지움 (\P 만 줄바꿈)
-- 글자 모양: 불러온 STYLE 표를 doc.textStyles(이름, 글꼴 파일, bigfont)로, 글자는 style 이름을 기억. DXF 로 저장할 때 원래 글꼴(ROMANS.shx 등)로 써서 캐디안에서 원본과 같은 폭으로 보이게. 글꼴 파일이 비어 있으면 확장 데이터의 TTF 이름(Gulim→gulim.ttc). 한글 이름은 STYLE_n 으로. shx 글꼴의 한글/특수문자 글자는 ? 방지로 ANGELCAD(맑은 고딕)
+- 글자 모양: 불러온 STYLE 표를 doc.textStyles(이름, 글꼴 파일, bigfont)로, 글자는 style 이름을 기억. DXF 로 저장할 때 원래 글꼴(ROMANS.shx 등)로 써서 캐디안에서 원본과 같은 폭으로 보이게. 글꼴 파일이 비어 있으면 확장 데이터의 TTF 이름(Gulim→gulim.ttc). 한글 이름은 STYLE_n 으로. 한글 글자도 원래 글자 모양 그대로 (whgtxt.shx 등 bigfont)
 - 글자 크기: CAD 글자 높이 = 대문자(한글은 글자) 높이. 화면 글꼴 크기는 textEm(model.ts)으로 키움 (맑은 고딕 대문자 0.72em, 한글 0.85em). 캐드 글꼴(shx) 자체를 그리는 것은 아직 안 함
+- 캐디안(뷰어)은 TEXT 의 정렬점(11)으로 다시 맞추지 않고 시작점(10)을 그대로 그림. 그래서 불러온 글자는 원래 10/11 사이로 잰 실제 폭을 TextEnt.tw 로 기억해 저장 때 10 을 원본과 똑같이 계산, 화면에서도 그 폭에 맞춰 가로 배율(0.6~1.4×wf). 글자를 고치면 tw 지움
+- DXF 의 글자 내용(코드 1, 3)은 앞뒤 빈칸을 자르지 않음 (가운데 맞춤 위치의 일부)

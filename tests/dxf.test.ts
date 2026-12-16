@@ -130,9 +130,16 @@ describe('DXF 불러오기', () => {
       expect([e.align, e.valign]).toEqual([o.align, o.valign]);
     });
     expect(back[0].wf).toBeCloseTo(0.75, 9);
+    // 원래 도면이 잰 글자 폭(tw)으로 시작점(10)을 다시 계산: 원본 10 = (0, 0) → 저장 10 = (0, 4)(가운데 맞춤 세로 중간이라 위로 h/2 내려감)
+    expect(a.tw).toBeCloseTo(20 / 1.5, 3);
+    const out = toDXF(doc).split('\r\n');
+    const ti = out.indexOf('A') ;
+    const blk = out.slice(out.lastIndexOf('TEXT', ti), ti);
+    expect(+blk[blk.indexOf('10') + 1]).toBeCloseTo(0, 3);
+    expect(+blk[blk.indexOf('20') + 1]).toBeCloseTo(4, 3);
   });
 
-  it('글자 모양(STYLE): 원래 글꼴로 다시 저장, 한글 이름은 영문으로, shx 글꼴의 한글 글자는 맑은 고딕', () => {
+  it('글자 모양(STYLE): 원래 글꼴로 다시 저장, 한글 이름은 영문으로', () => {
     const { doc } = parseDXF(dxf(
       ...sec('TABLES', 0, 'TABLE', 2, 'STYLE',
         0, 'STYLE', 2, 'HBRDS', 70, 0, 41, 0.8, 3, 'ROMANS.shx', 4, 'whgtxt.shx',
@@ -149,7 +156,7 @@ describe('DXF 불러오기', () => {
     expect(out).toContain('ROMANS.shx');
     expect(out).toContain('STYLE_2\r\n70\r\n0\r\n40\r\n0\r\n41\r\n1\r\n50\r\n0\r\n71\r\n0\r\n42\r\n2.5\r\n3\r\ngulim.ttc');
     const sty = [...out.slice(out.indexOf('ENTITIES')).matchAll(/\r\n7\r\n([^\r]+)\r\n/g)].map((m) => m[1]);
-    expect(sty).toEqual(['HBRDS', 'ANGELCAD', 'STYLE_2']);
+    expect(sty).toEqual(['HBRDS', 'HBRDS', 'STYLE_2']);
     expect(parseDoc(JSON.stringify(doc)).textStyles).toEqual(doc.textStyles);
   });
 

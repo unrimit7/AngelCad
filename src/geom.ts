@@ -82,7 +82,7 @@ export type Prim =
   | { kind: 'seg'; a: Pt; b: Pt }
   | { kind: 'circle'; c: Pt; r: number }
   | { kind: 'poly'; pts: Pt[]; closed: boolean; fill?: boolean }
-  | { kind: 'text'; p: Pt; text: string; size: number; angle: number; align: TextAlign; valign?: TextVAlign; wf?: number; style?: string };
+  | { kind: 'text'; p: Pt; text: string; size: number; angle: number; align: TextAlign; valign?: TextVAlign; wf?: number; style?: string; tw?: number };
 
 function arrow(tip: Pt, dir: Pt, size: number): Prim {
   // dir: 화살표가 가리키는 방향 (단위벡터)
@@ -182,7 +182,7 @@ export function entityPrims(e: Entity, st: DimStyle): Prim[] {
     case 'circle':
       return [{ kind: 'circle', c: e.c, r: e.r }];
     case 'text':
-      return [{ kind: 'text', p: e.p, text: e.text, size: e.size, angle: e.angle ?? 0, align: e.align ?? 'left', valign: e.valign, wf: e.wf, style: e.style }];
+      return [{ kind: 'text', p: e.p, text: e.text, size: e.size, angle: e.angle ?? 0, align: e.align ?? 'left', valign: e.valign, wf: e.wf, style: e.style, tw: e.tw }];
     case 'dim':
       return linearDimPrims(e, e.textSize ? { ...st, textSize: e.textSize } : st);
     case 'rdim':
@@ -220,7 +220,7 @@ export function primsBBox(prims: Prim[]): BBox | null {
     } else if (p.kind === 'poly') p.pts.forEach(addPt);
     else {
       // 글자 대략 크기: 맞춤점 기준 상자를 돌려서 네 모서리
-      const w = textWidth(p.text, p.size, p.wf);
+      const w = p.tw ? p.tw * p.size * (p.wf ?? 1) : textWidth(p.text, p.size, p.wf);
       const x0 = p.align === 'center' ? -w / 2 : p.align === 'right' ? -w : 0;
       const y0 = baselineShift(p.valign, p.size);
       const c = Math.cos(p.angle), s = Math.sin(p.angle);
