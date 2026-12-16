@@ -132,8 +132,11 @@ export function parseDXF(text: string): DxfResult {
     if (recs.some((r) => KNOWN.has(r.type))) sections.set('ENTITIES', recs);
     else {
       const head = text.slice(0, 40).replace(/\s+/g, ' ').trim();
-      if (/^AutoCAD Binary DXF/.test(text)) throw new Error('바이너리 DXF 예요. CAD 에서 ASCII(텍스트) DXF 로 다시 저장해 주세요');
-      if (/^AC10\d\d/.test(text)) throw new Error('DWG 파일이에요. CAD 에서 DXF 로 저장한 파일을 열어 주세요');
+      const dwg = /^AC10(\d\d)/.exec(text);
+      if (dwg) {
+        const ver = ({ '12': 'R13', '14': 'R14', '15': '2000', '18': '2004', '21': '2007', '24': '2010', '27': '2013', '32': '2018' } as Record<string, string>)[dwg[1]];
+        throw new Error(`확장자는 DXF 지만 실제로는 DWG${ver ? `(AutoCAD ${ver})` : ''} 파일이에요. CAD 에서 '다른 이름으로 저장' → 파일 형식 'ASCII DXF' 로 저장해서 열어 주세요`);
+      }
       throw new Error(`DXF 파일 형식이 아니에요 (파일 시작: "${head}")`);
     }
   }
@@ -363,7 +366,65 @@ function addPoly(pts: Pt[], bulges: number[], closed: boolean, push: (e: Entity)
 }
 
 /** 파일 바이트를 글자로: UTF-8 이 아니면 한국어 Windows 코드(CP949)로 */
+const BIN_SENTINEL = 'AutoCAD Binary DXF\r\n\x1a\0';
+
+/** 바이너리 DXF 의 그룹 코드별 값 종류 */
+function binType(c: number): 'str' | 'f64' | 'i16' | 'i32' | 'i64' | 'bool' | 'bin' {
+  if (c === 310 || (c >= 311 && c <= 319) || c === 1004) return 'bin';
+  if ((c >= 10 && c <= 59) || (c >= 110 && c <= 149) || (c >= 210 && c <= 239) || (c >= 460 && c <= 469) || (c >= 1010 && c <= 1059)) return 'f64';
+  if ((c >= 60 && c <= 79) || (c >= 170 && c <= 179) || (c >= 270 && c <= 289) || (c >= 370 && c <= 389) || (c >= 400 && c <= 409) || (c >= 1060 && c <= 1070)) return 'i16';
+  if ((c >= 90 && c <= 99) || (c >= 420 && c <= 429) || (c >= 440 && c <= 459) || c === 1071) return 'i32';
+  if (c >= 160 && c <= 169) return 'i64';
+  if (c >= 290 && c <= 299) return 'bool';
+  return 'str';
+}
+
+/** 바이너리 DXF → ASCII DXF 글 (같은 해석기로 읽기 위해) */
+export function binaryToText(buf: ArrayBuffer): string {
+  const v = new DataView(buf);
+  const bytes = new Uint8Array(buf);
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  const cp949 = new TextDecoder('euc-kr');
+  let i = BIN_SENTINEL.length;
+  // R13 이후는 코드가 2바이트, R12 는 1바이트(255 뒤에 2바이트)
+  const wide = bytes[i] === 0 && bytes[i + 1] === 0;
+  const out: string[] = [];
+  const str = () => {
+    let j = i;
+    while (j < bytes.length && bytes[j] !== 0) j++;
+    const b = bytes.subarray(i, j);
+    i = j + 1;
+    try {
+      return utf8.decode(b);
+    } catch {
+      return cp949.decode(b);
+    }
+  };
+  while (i < bytes.length) {
+    let code: number;
+    if (wide) { code = v.getUint16(i, true); i += 2; }
+    else {
+      code = bytes[i++];
+      if (code === 255) { code = v.getUint16(i, true); i += 2; }
+    }
+    let val: string;
+    switch (binType(code)) {
+      case 'f64': val = String(v.getFloat64(i, true)); i += 8; break;
+      case 'i16': val = String(v.getInt16(i, true)); i += 2; break;
+      case 'i32': val = String(v.getInt32(i, true)); i += 4; break;
+      case 'i64': val = String(v.getBigInt64(i, true)); i += 8; break;
+      case 'bool': val = String(bytes[i]); i += 1; break;
+      case 'bin': { const n = bytes[i]; i += 1 + n; val = ''; break; }
+      default: val = str();
+    }
+    out.push(String(code), val);
+    if (code === 0 && val === 'EOF') break;
+  }
+  return out.join('\n') + '\n';
+}
+
 export function decodeDXF(buf: ArrayBuffer): string {
+  if (new TextDecoder('latin1').decode(buf.slice(0, BIN_SENTINEL.length)) === BIN_SENTINEL) return binaryToText(buf);
   const b = new Uint8Array(buf.slice(0, 2));
   // UTF-16 (메모장 '유니코드' 저장 등)
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);

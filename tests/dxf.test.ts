@@ -1,6 +1,7 @@
 // DXF 불러오기 테스트: 직접 만든 DXF 조각과, AngelCAD 가 내보낸 DXF 다시 읽기
 import { describe, expect, it } from 'vitest';
 import { aciToHex, decodeDXF, dxfString, parseDXF } from '../src/dxf';
+import { binaryDXF } from './binary-dxf';
 import { toDXF } from '../src/export';
 import { newDoc, type ArcEnt, type CircleEnt, type Entity, type LineEnt, type PolylineEnt, type TextEnt } from '../src/model';
 import { curvesOf, curvePoint } from '../src/curve';
@@ -71,8 +72,7 @@ describe('DXF 불러오기', () => {
 
   it('DXF 가 아니면 오류, 바이너리 DXF 와 DWG 는 따로 알림', () => {
     expect(() => parseDXF('hello')).toThrow(/hello/);
-    expect(() => parseDXF('AutoCAD Binary DXF\r\n\x1a\0')).toThrow(/바이너리/);
-    expect(() => parseDXF('AC1032\0\0')).toThrow(/DWG/);
+    expect(() => parseDXF('AC1032\0\0')).toThrow(/DWG\(AutoCAD 2018\)/);
   });
 
   it('빈 줄이 끼어 있거나 SECTION 이 없어도 읽음, UTF-16 도 읽음', () => {
@@ -128,5 +128,15 @@ describe('샘플 DXF (samples/sample-flange.dxf)', () => {
     expect(texts).toContain('샘플 플랜지 (AngelCAD DXF 시험용)');
     expect(texts).toContain('Ø40');
     expect(doc.entities.filter((e) => e.type === 'circle' && e.r === 5)).toHaveLength(4);
+  });
+});
+
+describe('바이너리 DXF', () => {
+  it('2바이트 코드(R13 이후)와 1바이트 코드(R12) 모두 읽음', () => {
+    const g: [number, string | number][] = [[0, 'SECTION'], [2, 'ENTITIES'], [0, 'LINE'], [8, '도면'], [62, 1], [10, 1.5], [20, 2], [11, 10], [21, 2], [0, 'ENDSEC'], [0, 'EOF']];
+    for (const wide of [true, false]) {
+      const { doc } = parseDXF(decodeDXF(binaryDXF(g, wide)));
+      expect(doc.entities[0]).toMatchObject({ type: 'line', layer: '도면', color: '#ff0000', a: { x: 1.5, y: 2 }, b: { x: 10, y: 2 } });
+    }
   });
 });
