@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon-32.png', 'apple-touch-icon.png'],
+      includeAssets: ['angel-favicon-32.png', 'angel-apple-touch-icon.png'],
       manifest: {
         name: 'AngelCAD',
         short_name: 'AngelCAD',
@@ -18,9 +18,9 @@ export default defineConfig({
         start_url: './',
         // Windows 작업 표시줄 등은 PNG 아이콘을 씀 (SVG 만 있으면 기본 아이콘으로 나옴)
         icons: [
-          { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'angel-icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'angel-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'angel-icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
         file_handlers: [{ action: './', accept: { 'application/json': ['.mycad'], 'application/dxf': ['.dxf'], 'application/acad': ['.dwg'] } }],
       },
