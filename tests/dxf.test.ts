@@ -105,3 +105,17 @@ describe('DXF 불러오기', () => {
     expect(aciToHex(255)).toBe('#ffffff');
   });
 });
+
+describe('샘플 DXF (samples/sample-flange.dxf)', () => {
+  it('CP949 한글, 블록, 치수 블록, 레이어를 모두 읽음', async () => {
+    const { readFileSync } = await import('node:fs');
+    const buf = readFileSync(new URL('../samples/sample-flange.dxf', import.meta.url));
+    const { doc, skipped } = parseDXF(decodeDXF(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer));
+    expect(skipped).toEqual({});
+    expect(doc.layers.map((l) => l.name)).toEqual(['0', 'OUTLINE', 'CENTER', 'HIDDEN', 'DIM', 'TEXT']);
+    const texts = doc.entities.filter((e): e is TextEnt => e.type === 'text').map((t) => t.text);
+    expect(texts).toContain('샘플 플랜지 (AngelCAD DXF 시험용)');
+    expect(texts).toContain('Ø40');
+    expect(doc.entities.filter((e) => e.type === 'circle' && e.r === 5)).toHaveLength(4);
+  });
+});
