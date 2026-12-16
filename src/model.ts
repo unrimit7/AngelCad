@@ -30,6 +30,8 @@ interface Base {
   linetype?: Linetype;
   /** 불러온 도면의 실제 대시 모양 (mm, 선/빈칸 번갈아). 있으면 선 종류의 기본 모양 대신 씀 */
   dash?: number[];
+  /** 3D 에서 만든 투상도의 조각이면 그 보기 이름 (투상도를 다시 만들 때 지움) */
+  view?: string;
 }
 
 export type Linetype = 'continuous' | 'center' | 'hidden';
@@ -215,6 +217,8 @@ export interface CadDoc {
   ltScale: number;
   /** 불러온 도면의 글자 모양 (DXF 로 저장할 때 원래 글꼴로 나가게) */
   textStyles?: TextStyle[];
+  /** 투상도를 놓은 자리 (다시 만들 때 같은 자리에 그려 사용자가 넣은 치수가 맞게) */
+  viewOrigin?: Pt;
 }
 
 /** 글자 모양: 이름과 CAD 글꼴 파일 (shx, ttf) */
@@ -264,6 +268,7 @@ export function parseDoc(text: string): CadDoc {
     currentLayer: current,
     ltScale: raw.ltScale > 0 ? raw.ltScale : 1,
     ...(Array.isArray(raw.textStyles) ? { textStyles: raw.textStyles } : {}),
+    ...(raw.viewOrigin && isFinite(raw.viewOrigin.x) && isFinite(raw.viewOrigin.y) ? { viewOrigin: raw.viewOrigin } : {}),
   };
 }
 

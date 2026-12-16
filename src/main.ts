@@ -30,11 +30,11 @@ const TOOL_NAMES: Record<Tool, string> = {
 };
 
 /** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
-const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers'> = {
+const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views'> = {
   l: 'line', line: 'line', pl: 'polyline', p: 'polyline', rec: 'rect', r: 'rect', c: 'circle', ci: 'circle', a: 'arc', arc: 'arc',
   t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim',
   m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
-  x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers',
+  x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views',
 };
 /** 명령 전에 객체를 먼저 골라야 하는 명령 */
 const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'explode', 'join'];
@@ -654,6 +654,7 @@ function submitCmd() {
     else toast('지울 객체를 먼저 선택하세요');
   } else if (t === 'fit') fitView();
   else if (t === 'layers') openLayers();
+  else if (t === 'views') void makeViews();
   else if (t) setTool(t);
   else toast(`알 수 없는 명령: ${raw}`);
 }
@@ -1076,7 +1077,8 @@ function renderProps() {
         · <b>빼기</b>로 바꾼 도형은 겹친 솔리드에서 파내요. 관통 구멍은 같은 높이, 홈은 <b>바닥 Z</b>를 올려서<br/>
         · <b>모서리</b>: 돌출 도형의 윗면/아랫면 모서리를 둥글게(반지름) 또는 모따기(길이)로. 빼기 도형에 쓰면 구멍 입구가 넓어져요(카운터싱크)<br/>
         · <b>회전체</b>: 단면을 선과 함께 선택하고 방식을 회전체로 고르면 그 선을 축으로 돌려요<br/>
-        · 내보내기의 <b>STL</b>, <b>3MF</b>는 mm 단위 3D 프린트 파일이에요. 닫힌 솔리드인지 확인해서 알려 줘요<br/><br/>
+        · 내보내기의 <b>STL</b>, <b>3MF</b>는 mm 단위 3D 프린트 파일이에요. 닫힌 솔리드인지 확인해서 알려 줘요<br/>
+        · <b>투상도</b>(VB): 3D 솔리드를 정면도·평면도·우측면도·좌측면도·배면도·저면도로 그려 오른쪽에 놓아요 (제3각법, 가려진 모서리는 숨은선). 선/원/호라서 바로 치수를 넣을 수 있어요. 다시 누르면 새 형상으로 바꿔 그려요<br/><br/>
         <b>단축키</b><br/>
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
         <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름<br/>
@@ -1433,6 +1435,35 @@ async function exportPrint(kind: 'stl' | '3mf') {
   const sz = r.box.max.map((m, i) => fmt(m - r.box.min[i], 1)).join(' × ');
   const ok = r.status === 'NoError' && isWatertight(r.mesh);
   toast(`${ok ? '닫힌 솔리드 확인' : '주의: 열린 곳이 있어 프린트가 안 될 수 있어요'} · ${sz} mm · 부피 ${fmt(r.volume / 1000, 2)} cm³` + (r.parts > 1 ? ` · 떨어진 덩어리 ${r.parts}개` : '') + (r.warnings.length ? ` · ${r.warnings[0]}` : ''));
+}
+
+/** 3D 솔리드에서 6방향 투상도를 만들어 도면 오른쪽에 놓는다 (이전 투상도는 지우고 다시) */
+async function makeViews() {
+  if (!doc.entities.some(is3D)) return toast('높이가 있거나 회전체인 3D 도형이 없어요');
+  const v = await ensure3D();
+  v.update(doc);
+  const r = v.solid();
+  if (!r) return toast('합치기 도형이 없어요 (빼기 도형만 있어요)');
+  const { prepareMesh, layoutViews, PROJ_LAYERS } = await import('./projection');
+  const pm = prepareMesh(r.mesh);
+  commit(() => {
+    const had = doc.entities.some((e) => e.view);
+    doc.entities = doc.entities.filter((e) => !e.view);
+    const want: [string, Linetype][] = [[PROJ_LAYERS.visible, 'continuous'], [PROJ_LAYERS.hidden, 'hidden'], [PROJ_LAYERS.label, 'continuous']];
+    for (const [name, linetype] of want) {
+      const l = doc.layers.find((x) => x.name === name);
+      if (!l) doc.layers.push({ name, color: DEFAULT_COLOR, linetype, visible: true });
+      else l.visible = true;
+    }
+    if (!had || !doc.viewOrigin) {
+      const bb = docBBox(doc);
+      const gap = bb ? Math.max(20, (bb.maxX - bb.minX) * 0.2) : 0;
+      doc.viewOrigin = bb ? { x: bb.maxX + gap, y: bb.minY } : { x: 0, y: 0 };
+    }
+    doc.entities.push(...layoutViews(pm, doc.viewOrigin));
+  });
+  fitView();
+  toast('투상도를 그렸어요 (외형선, 숨은선 레이어). 치수 도구로 바로 치수를 넣을 수 있어요');
 }
 
 async function ensure3D(): Promise<View3D> {
@@ -1841,6 +1872,7 @@ document.addEventListener('click', (ev) => {
     case 'delete': deleteSelection(); break;
     case 'settings': openSettings(); break;
     case 'layers': openLayers(); break;
+    case 'views': void makeViews(); break;
     case 'touchui': setTouchUI(!touchUI, true); break;
     case 'keypad': {
       const k = $('#keypad');

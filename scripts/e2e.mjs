@@ -127,6 +127,20 @@ try {
   await page.keyboard.press('Escape');
   await page.click('[data-view="2d"]');
   await page.waitForTimeout(300);
+  // 투상도: 6방향, 외형선/숨은선
+  {
+    await page.click('header [data-act="views"]');
+    await page.waitForFunction(() => window.__mycad.doc.entities.some((e) => e.view));
+    const r = await page.evaluate(() => {
+      const es = window.__mycad.doc.entities.filter((e) => e.view);
+      return { views: new Set(es.map((e) => e.view)).size, hidden: es.filter((e) => e.layer === '숨은선').length, circles: es.filter((e) => e.type === 'circle').length };
+    });
+    if (r.views !== 6 || r.hidden < 2 || r.circles < 2) fail('투상도 ' + JSON.stringify(r));
+    console.log('투상도', JSON.stringify(r));
+    await page.screenshot({ path: 'scripts/shot-views.png' });
+    await page.click('header [data-act="undo"]');
+    await page.click('[data-act="fit"]');
+  }
   await page.keyboard.press('Escape');
   await click(48, 20);
   await page.click('#props [data-act="delete"]');
