@@ -17,7 +17,7 @@ export default defineConfig({
         display: 'standalone',
         start_url: './',
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
-        file_handlers: [{ action: './', accept: { 'application/json': ['.mycad'] } }],
+        file_handlers: [{ action: './', accept: { 'application/json': ['.mycad'], 'application/dxf': ['.dxf'] } }],
       },
       workbox: { globPatterns: ['**/*.{js,css,html,svg}'] },
     }),

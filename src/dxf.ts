@@ -1,0 +1,356 @@
+// DXF 불러오기: 선, 원, 호, 연속선, 글자, 타원·스플라인(근사), 블록 삽입을 AngelCAD 도면으로 변환
+import { DEFAULT_COLOR, newDoc, newId, PALETTE, type CadDoc, type Entity, type Layer, type Linetype, type Pt } from './model';
+import { normAng } from './curve';
+
+type Rec = { type: string; g: [number, string][] };
+
+/** 그룹 코드/값 쌍을 0 코드 단위 레코드로 */
+function records(text: string): Rec[] {
+  const lines = text.split(/\r\n|\r|\n/);
+  const out: Rec[] = [];
+  let cur: Rec | null = null;
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    const code = parseInt(lines[i].trim(), 10);
+    if (isNaN(code)) continue;
+    const v = lines[i + 1].replace(/^\s+|\s+$/g, '');
+    if (code === 0) {
+      cur = { type: v, g: [] };
+      out.push(cur);
+    } else cur?.g.push([code, v]);
+  }
+  return out;
+}
+
+const get = (r: Rec, code: number): string | undefined => r.g.find((x) => x[0] === code)?.[1];
+const num = (r: Rec, code: number, def = 0): number => {
+  const v = get(r, code);
+  const n = v === undefined ? NaN : parseFloat(v);
+  return isNaN(n) ? def : n;
+};
+const all = (r: Rec, code: number) => r.g.filter((x) => x[0] === code).map((x) => parseFloat(x[1]));
+
+/** AutoCAD 색 번호 → #rrggbb (1~9 는 기본 색, 나머지는 색상환 근사) */
+export function aciToHex(aci: number): string {
+  const p = PALETTE.find((x) => x.aci === aci);
+  if (p) return p.hex;
+  const h2 = (v: number) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0');
+  if (aci >= 250) {
+    const g = [51, 91, 132, 173, 214, 255][aci - 250];
+    return `#${h2(g)}${h2(g)}${h2(g)}`;
+  }
+  if (aci < 10 || aci > 249) return DEFAULT_COLOR;
+  const hue = Math.floor((aci - 10) / 10) * 15;
+  const k = (aci - 10) % 10;
+  const v = [1, 1, 0.8, 0.8, 0.6, 0.6, 0.5, 0.5, 0.3, 0.3][k];
+  const s = k % 2 ? 0.5 : 1;
+  const f = (n: number) => {
+    const kk = (n + hue / 60) % 6;
+    return v * (1 - s * Math.max(0, Math.min(kk, 4 - kk, 1)));
+  };
+  return `#${h2(f(5) * 255)}${h2(f(3) * 255)}${h2(f(1) * 255)}`;
+}
+
+function linetypeOf(name: string | undefined): Linetype | undefined {
+  if (!name) return undefined;
+  const n = name.toUpperCase();
+  if (n === 'BYLAYER' || n === 'BYBLOCK') return undefined;
+  if (n.startsWith('CENTER') || n.startsWith('DASHDOT') || n.startsWith('PHANTOM')) return 'center';
+  if (n.startsWith('HIDDEN') || n.startsWith('DASHED') || n.startsWith('DOT')) return 'hidden';
+  return 'continuous';
+}
+
+/** DXF 글자 코드 풀기: \U+XXXX, %%c 등, MTEXT 서식 */
+export function dxfString(s: string, mtext = false): string {
+  let t = s.replace(/\\U\+([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  t = t.replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%%/g, '%').replace(/%%[uUoO]/g, '');
+  if (mtext) {
+    t = t
+      .replace(/\\[Pp]/g, ' ')
+      .replace(/\\[fFHhWwQqTtAaCc][^;]*;/g, '')
+      .replace(/\\S([^;]*)[#^/]([^;]*);/g, '$1/$2')
+      .replace(/\\[LlOoKk]/g, '')
+      .replace(/\\~/g, ' ')
+      .replace(/\\([\\{}])/g, '$1')
+      .replace(/[{}]/g, '');
+  }
+  return t;
+}
+
+/** 블록 삽입 등의 좌표 변환 */
+interface Xf {
+  p: (q: Pt) => Pt;
+  /** 길이 배율 (원 반지름, 글자 크기) */
+  s: number;
+  /** 회전각 (라디안) */
+  rot: number;
+  /** 뒤집힘 (배율 x·y 부호가 다름) */
+  flip: boolean;
+}
+const ID: Xf = { p: (q) => q, s: 1, rot: 0, flip: false };
+
+function compose(outer: Xf, base: Pt, ins: Pt, sx: number, sy: number, rotDeg: number): Xf {
+  const r = (rotDeg * Math.PI) / 180;
+  const cos = Math.cos(r), sin = Math.sin(r);
+  const p = (q: Pt) => {
+    const x = (q.x - base.x) * sx, y = (q.y - base.y) * sy;
+    return outer.p({ x: ins.x + x * cos - y * sin, y: ins.y + x * sin + y * cos });
+  };
+  const flip = sx * sy < 0;
+  return { p, s: outer.s * Math.sqrt(Math.abs(sx * sy)), rot: outer.rot + (outer.flip ? -r : r), flip: outer.flip !== flip };
+}
+
+export interface DxfResult {
+  doc: CadDoc;
+  /** 불러오지 못한 도형 종류와 개수 */
+  skipped: Record<string, number>;
+}
+
+export function parseDXF(text: string): DxfResult {
+  const recs = records(text);
+  const doc = newDoc();
+  const skipped: Record<string, number> = {};
+  // 구역 나누기
+  const sections = new Map<string, Rec[]>();
+  for (let i = 0; i < recs.length; i++) {
+    if (recs[i].type !== 'SECTION') continue;
+    const name = get(recs[i], 2) ?? '';
+    // HEADER 의 변수들은 SECTION 레코드 안에 이어서 들어 있음
+    const body: Rec[] = name === 'HEADER' ? [recs[i]] : [];
+    for (i++; i < recs.length && recs[i].type !== 'ENDSEC'; i++) body.push(recs[i]);
+    sections.set(name, body);
+  }
+  if (!sections.size) throw new Error('DXF 파일 형식이 아니에요 (ASCII DXF 만 열 수 있어요)');
+
+  // 단위 → mm
+  const header = sections.get('HEADER') ?? [];
+  let unit = 1;
+  const hdr = header.flatMap((r) => r.g);
+  const ui = hdr.findIndex(([c, v]) => c === 9 && v === '$INSUNITS');
+  if (ui >= 0) unit = ({ 1: 25.4, 2: 304.8, 5: 10, 6: 1000, 8: 0.0000254, 9: 0.0254, 10: 914.4 } as Record<number, number>)[parseInt(hdr[ui + 1]?.[1] ?? '4', 10)] ?? 1;
+  const lti = hdr.findIndex(([c, v]) => c === 9 && v === '$LTSCALE');
+  if (lti >= 0) {
+    const v = parseFloat(hdr[lti + 1]?.[1] ?? '1');
+    if (v > 0) doc.ltScale = v * unit;
+  }
+
+  // 레이어
+  for (const r of sections.get('TABLES') ?? []) {
+    if (r.type !== 'LAYER') continue;
+    const name = dxfString(get(r, 2) ?? '0');
+    const c = num(r, 62, 7);
+    const layer: Layer = { name, color: aciToHex(Math.abs(c) || 7), linetype: linetypeOf(get(r, 6)) ?? 'continuous', visible: c >= 0 && !(num(r, 70) & 1) };
+    const tc = get(r, 420);
+    if (tc) layer.color = '#' + (parseInt(tc, 10) & 0xffffff).toString(16).padStart(6, '0');
+    const i = doc.layers.findIndex((l) => l.name === name);
+    if (i >= 0) doc.layers[i] = layer;
+    else doc.layers.push(layer);
+  }
+  const ensureLayer = (name: string) => {
+    if (!doc.layers.some((l) => l.name === name)) doc.layers.push({ name, color: DEFAULT_COLOR, linetype: 'continuous', visible: true });
+  };
+
+  // 블록
+  const blocks = new Map<string, { base: Pt; ents: Rec[] }>();
+  const bl = sections.get('BLOCKS') ?? [];
+  for (let i = 0; i < bl.length; i++) {
+    if (bl[i].type !== 'BLOCK') continue;
+    const name = get(bl[i], 2) ?? '';
+    const base = { x: num(bl[i], 10), y: num(bl[i], 20) };
+    const ents: Rec[] = [];
+    for (i++; i < bl.length && bl[i].type !== 'ENDBLK'; i++) ents.push(bl[i]);
+    blocks.set(name, { base, ents });
+  }
+
+  const U = (q: Pt): Pt => ({ x: q.x * unit, y: q.y * unit });
+  const out: Entity[] = [];
+
+  const convert = (list: Rec[], xf: Xf, inherit: { layer?: string; color?: string } = {}, depth = 0) => {
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      let layer = dxfString(get(r, 8) ?? '0');
+      // 블록 안 0 레이어 도형은 삽입한 레이어를 따름
+      if (layer === '0' && inherit.layer) layer = inherit.layer;
+      ensureLayer(layer);
+      const style: { layer?: string; color?: string; linetype?: Linetype } = {};
+      if (layer !== '0') style.layer = layer;
+      const aci = num(r, 62, 256);
+      const tc = get(r, 420);
+      if (tc) style.color = '#' + (parseInt(tc, 10) & 0xffffff).toString(16).padStart(6, '0');
+      else if (aci === 0 && inherit.color) style.color = inherit.color;
+      else if (aci >= 1 && aci <= 255) style.color = aciToHex(aci);
+      const lt = linetypeOf(get(r, 6));
+      if (lt) style.linetype = lt;
+      const P = (cx: number, cy: number) => xf.p(U({ x: num(r, cx), y: num(r, cy) }));
+      const ang = (deg: number) => {
+        const a = (deg * Math.PI) / 180;
+        return xf.flip ? xf.rot - a : xf.rot + a;
+      };
+      // OCS 법선이 -Z 면 x 가 뒤집힌 평면 (단순 처리)
+      const nz = num(r, 230, 1);
+      const ocs = (q: Pt) => (nz < 0 ? { x: -q.x, y: q.y } : q);
+      const Po = (cx: number, cy: number) => xf.p(U(ocs({ x: num(r, cx), y: num(r, cy) })));
+      const push = (e: Entity) => out.push({ ...e, ...style } as Entity);
+      switch (r.type) {
+        case 'LINE':
+          push({ id: newId(), type: 'line', a: P(10, 20), b: P(11, 21) });
+          break;
+        case 'CIRCLE':
+          push({ id: newId(), type: 'circle', c: Po(10, 20), r: num(r, 40) * unit * xf.s });
+          break;
+        case 'ARC': {
+          let a0 = num(r, 50), a1 = num(r, 51);
+          if (nz < 0) [a0, a1] = [180 - a1, 180 - a0];
+          let s = ang(a0), e = ang(a1);
+          if (xf.flip) [s, e] = [e, s];
+          push({ id: newId(), type: 'arc', c: Po(10, 20), r: num(r, 40) * unit * xf.s, a0: normAng(s), a1: normAng(e) });
+          break;
+        }
+        case 'LWPOLYLINE': {
+          const xs = all(r, 10), ys = all(r, 20);
+          // 볼록값(42)은 꼭짓점(10) 뒤에 나오므로 순서대로 짝지음
+          const bulges: number[] = [];
+          let vi = -1;
+          for (const [c, v] of r.g) {
+            if (c === 10) { vi++; bulges[vi] = 0; }
+            else if (c === 42 && vi >= 0) bulges[vi] = parseFloat(v) || 0;
+          }
+          const pts = xs.map((x, k) => xf.p(U(ocs({ x, y: ys[k] ?? 0 }))));
+          addPoly(pts, bulges.map((b) => (xf.flip !== nz < 0 ? -b : b)), (num(r, 70) & 1) === 1, push);
+          break;
+        }
+        case 'POLYLINE': {
+          const flags = num(r, 70);
+          const pts: Pt[] = [], bulges: number[] = [];
+          for (i++; i < list.length && list[i].type === 'VERTEX'; i++) {
+            const v = list[i];
+            if (num(v, 70) & 16) continue; // 스플라인 조절점
+            pts.push(xf.p(U(ocs({ x: num(v, 10), y: num(v, 20) }))));
+            bulges.push(num(v, 42) * (xf.flip !== nz < 0 ? -1 : 1));
+          }
+          // i 는 SEQEND 를 가리킴
+          if (flags & (16 | 64)) { skipped['3D 메시'] = (skipped['3D 메시'] ?? 0) + 1; break; }
+          addPoly(pts, bulges, (flags & 1) === 1, push);
+          break;
+        }
+        case 'TEXT':
+        case 'MTEXT': {
+          const raw = r.type === 'MTEXT' ? r.g.filter(([c]) => c === 3).map(([, v]) => v).join('') + (get(r, 1) ?? '') : get(r, 1) ?? '';
+          const txt = dxfString(raw, r.type === 'MTEXT');
+          if (!txt.trim()) break;
+          const h = num(r, 40, 2.5) * unit * xf.s;
+          let a = r.type === 'TEXT' ? ang(num(r, 50)) : 0;
+          if (r.type === 'MTEXT') {
+            const dx = num(r, 11, NaN), dy = num(r, 21, NaN);
+            a = !isNaN(dx) && !isNaN(dy) ? ang((Math.atan2(dy, dx) * 180) / Math.PI) : ang(num(r, 50));
+          }
+          // TEXT 를 맞춤 정렬했으면 정렬점(11)이 실제 위치에 가까움 (왼쪽 아래 기준으로는 근사)
+          const aligned = r.type === 'TEXT' && (num(r, 72) || num(r, 73)) && get(r, 11) !== undefined;
+          let p = aligned ? P(11, 21) : P(10, 20);
+          if (aligned && num(r, 72) === 1) p = { x: p.x - (txt.length * h * 0.6 * Math.cos(a)) / 2, y: p.y - (txt.length * h * 0.6 * Math.sin(a)) / 2 };
+          if (r.type === 'MTEXT') {
+            // 붙는 점(71): 1~3 위, 4~6 가운데, 7~9 아래 → 왼쪽 아래 기준으로 근사
+            const ap = num(r, 71, 1);
+            const row = Math.floor((ap - 1) / 3), col = (ap - 1) % 3;
+            const w = txt.length * h * 0.6;
+            const dx = -w * (col / 2), dy = -h * (row === 0 ? 1 : row === 1 ? 0.5 : 0);
+            p = { x: p.x + dx * Math.cos(a) - dy * Math.sin(a), y: p.y + dx * Math.sin(a) + dy * Math.cos(a) };
+          }
+          const t: Entity = { id: newId(), type: 'text', p, text: txt, size: h };
+          if (Math.abs(a) > 1e-9) t.angle = a;
+          push(t);
+          break;
+        }
+        case 'ELLIPSE': {
+          const c = { x: num(r, 10), y: num(r, 20) };
+          const mj = { x: num(r, 11), y: num(r, 21) };
+          const ratio = num(r, 40, 1);
+          let t0 = num(r, 41), t1 = num(r, 42, Math.PI * 2);
+          if (t1 <= t0) t1 += Math.PI * 2;
+          const n = Math.max(8, Math.ceil(((t1 - t0) / (Math.PI * 2)) * 72));
+          const mn = { x: -mj.y * ratio, y: mj.x * ratio };
+          const pts: Pt[] = [];
+          for (let k = 0; k <= n; k++) {
+            const t = t0 + ((t1 - t0) * k) / n;
+            pts.push(xf.p(U(ocs({ x: c.x + mj.x * Math.cos(t) + mn.x * Math.sin(t), y: c.y + mj.y * Math.cos(t) + mn.y * Math.sin(t) }))));
+          }
+          const full = Math.abs(t1 - t0 - Math.PI * 2) < 1e-6;
+          if (full) pts.pop();
+          addPoly(pts, [], full, push);
+          break;
+        }
+        case 'SPLINE': {
+          // 지나는 점(11)이 있으면 그것으로, 없으면 조절점(10)으로 근사
+          let xs = all(r, 11), ys = all(r, 21);
+          if (xs.length < 2) [xs, ys] = [all(r, 10), all(r, 20)];
+          const pts = xs.map((x, k) => xf.p(U({ x, y: ys[k] ?? 0 })));
+          addPoly(pts, [], (num(r, 70) & 1) === 1, push);
+          break;
+        }
+        case 'INSERT': {
+          const b = blocks.get(get(r, 2) ?? '');
+          if (!b || depth > 8) break;
+          const sx = num(r, 41, 1), sy = num(r, 42, 1);
+          const ins = U(ocs({ x: num(r, 10), y: num(r, 20) }));
+          const cols = Math.max(1, num(r, 70, 1)), rows = Math.max(1, num(r, 71, 1));
+          const cs = num(r, 44) * unit, rs = num(r, 45) * unit;
+          for (let ci = 0; ci < cols; ci++) {
+            for (let ri = 0; ri < rows; ri++) {
+              const at = { x: ins.x + ci * cs, y: ins.y + ri * rs };
+              const inner = compose(xf, U(b.base), at, sx, sy, num(r, 50));
+              convert(b.ents, inner, { layer, color: style.color }, depth + 1);
+            }
+          }
+          // ATTRIB (속성 글자) 은 이어서 나오는 TEXT 처럼 처리
+          for (i++; i < list.length && list[i].type === 'ATTRIB'; i++) {
+            if (!(num(list[i], 70) & 1)) convert([{ ...list[i], type: 'TEXT' }], xf, inherit, depth);
+          }
+          if (i < list.length && list[i].type !== 'SEQEND') i--;
+          break;
+        }
+        case 'SOLID':
+        case 'TRACE': {
+          // 꼭짓점 순서는 1, 2, 4, 3 (채우기 모양은 윤곽선으로)
+          const q = [Po(10, 20), Po(11, 21), Po(13, 23), Po(12, 22)];
+          const pts = q.filter((p, k) => k === 0 || Math.hypot(p.x - q[k - 1].x, p.y - q[k - 1].y) > 1e-9);
+          addPoly(pts, [], true, push);
+          break;
+        }
+        case 'ATTDEF': case 'SEQEND': case 'VERTEX': case 'VIEWPORT': case 'POINT':
+          break;
+        case 'DIMENSION': {
+          // 치수 모양은 익명 블록(*D...)에 들어 있음
+          const b = blocks.get(get(r, 2) ?? '');
+          if (b && depth <= 8) convert(b.ents, xf, { layer, color: style.color }, depth + 1);
+          else skipped['치수'] = (skipped['치수'] ?? 0) + 1;
+          break;
+        }
+        default:
+          skipped[r.type] = (skipped[r.type] ?? 0) + 1;
+      }
+    }
+  };
+
+  convert(sections.get('ENTITIES') ?? [], ID);
+  doc.entities = out;
+  return { doc, skipped };
+}
+
+/** 점 목록 → 연속선 (점 2개 직선은 선으로) */
+function addPoly(pts: Pt[], bulges: number[], closed: boolean, push: (e: Entity) => void) {
+  if (pts.length < 2) return;
+  const hasB = bulges.some((b) => b);
+  if (pts.length === 2 && !closed && !hasB) return push({ id: newId(), type: 'line', a: pts[0], b: pts[1] });
+  const e: Entity = { id: newId(), type: 'polyline', pts, closed: closed && pts.length > 2 };
+  if (hasB) e.bulges = pts.map((_, k) => bulges[k] ?? 0);
+  push(e);
+}
+
+/** 파일 바이트를 글자로: UTF-8 이 아니면 한국어 Windows 코드(CP949)로 */
+export function decodeDXF(buf: ArrayBuffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    return new TextDecoder('euc-kr').decode(buf);
+  }
+}
+

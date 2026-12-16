@@ -14,6 +14,7 @@ import {
 import { hangulToKeys } from './hangul';
 import { gripsOf, moveGrip } from './grip';
 import { attachRadDim, syncAssoc } from './assoc';
+import { decodeDXF, parseDXF } from './dxf';
 import { toDXF, toSVG } from './export';
 import type { View3D } from './view3d';
 
@@ -1211,6 +1212,24 @@ function openText(text: string, handle: FileSystemFileHandle | null = null) {
   }
 }
 
+/** 파일 열기: .dxf 는 불러와서 새 도면으로 (저장은 .mycad 로), 나머지는 AngelCAD 도면 */
+async function openFile(f: File, handle: FileSystemFileHandle | null = null) {
+  if (!/\.dxf$/i.test(f.name)) return openText(await f.text(), handle);
+  try {
+    const { doc: d, skipped } = parseDXF(decodeDXF(await f.arrayBuffer()));
+    commit(() => {
+      doc = d;
+    });
+    fileHandle = null;
+    selection.clear();
+    fitView();
+    const sk = Object.entries(skipped).map(([k, n]) => `${k} ${n}`).join(', ');
+    toast(`DXF 를 불러왔어요 (도형 ${d.entities.length}개${sk ? `, 못 불러온 것: ${sk}` : ''})`);
+  } catch (e) {
+    toast(`DXF 를 열 수 없어요: ${(e as Error).message}`);
+  }
+}
+
 function exportPNG() {
   const bb = docBBox(doc);
   if (!bb) return toast('그린 도형이 없어요');
@@ -1573,8 +1592,12 @@ document.addEventListener('click', (ev) => {
     case 'open': {
       const w = window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> };
       if (w.showOpenFilePicker) {
-        w.showOpenFilePicker({ types: [{ description: 'AngelCAD 도면', accept: { 'application/json': ['.mycad', '.json'] } }] })
-          .then(async ([h]) => openText(await (await h.getFile()).text(), h))
+        w.showOpenFilePicker({
+          types: [
+            { description: 'AngelCAD 도면, DXF', accept: { 'application/json': ['.mycad', '.json'], 'application/dxf': ['.dxf'] } },
+          ],
+        })
+          .then(async ([h]) => openFile(await h.getFile(), h))
           .catch(() => undefined);
       } else $<HTMLInputElement>('#fileInput').click();
       break;
@@ -1600,7 +1623,7 @@ document.addEventListener('click', (ev) => {
 
 $<HTMLInputElement>('#fileInput').addEventListener('change', async (ev) => {
   const f = (ev.target as HTMLInputElement).files?.[0];
-  if (f) openText(await f.text());
+  if (f) await openFile(f);
   (ev.target as HTMLInputElement).value = '';
 });
 
@@ -1723,7 +1746,7 @@ function openSettings() {
 const lq = (window as unknown as { launchQueue?: { setConsumer: (f: (p: { files: FileSystemFileHandle[] }) => void) => void } }).launchQueue;
 lq?.setConsumer(async (params) => {
   const h = params.files[0];
-  if (h) openText(await (await h.getFile()).text(), h);
+  if (h) await openFile(await h.getFile(), h);
 });
 
 new ResizeObserver(() => draw()).observe(canvas);

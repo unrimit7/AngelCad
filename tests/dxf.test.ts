@@ -1,0 +1,107 @@
+// DXF 불러오기 테스트: 직접 만든 DXF 조각과, AngelCAD 가 내보낸 DXF 다시 읽기
+import { describe, expect, it } from 'vitest';
+import { aciToHex, decodeDXF, dxfString, parseDXF } from '../src/dxf';
+import { toDXF } from '../src/export';
+import { newDoc, type ArcEnt, type CircleEnt, type Entity, type LineEnt, type PolylineEnt, type TextEnt } from '../src/model';
+import { curvesOf, curvePoint } from '../src/curve';
+
+/** [코드, 값, 코드, 값, ...] → DXF 글 */
+const dxf = (...g: (string | number)[]) => g.join('\n') + '\n';
+const sec = (name: string, ...g: (string | number)[]) => [0, 'SECTION', 2, name, ...g, 0, 'ENDSEC'];
+const P = (x: number, y: number) => ({ x, y });
+const near = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+  expect(a.x).toBeCloseTo(b.x, 6);
+  expect(a.y).toBeCloseTo(b.y, 6);
+};
+
+describe('DXF 불러오기', () => {
+  it('선, 원, 호, 레이어와 색', () => {
+    const { doc } = parseDXF(dxf(
+      ...sec('TABLES', 0, 'TABLE', 2, 'LAYER', 0, 'LAYER', 2, 'WALL', 70, 0, 62, 1, 6, 'CENTER', 0, 'LAYER', 2, 'OFF', 70, 0, 62, -3, 6, 'CONTINUOUS', 0, 'ENDTAB'),
+      ...sec('ENTITIES',
+        0, 'LINE', 8, 'WALL', 10, 0, 20, 0, 30, 0, 11, 10, 21, 5, 31, 0,
+        0, 'CIRCLE', 8, '0', 62, 5, 10, 3, 20, 4, 40, 2,
+        0, 'ARC', 8, 'OFF', 10, 0, 20, 0, 40, 10, 50, 0, 51, 90),
+      0, 'EOF'));
+    const [l, c, a] = doc.entities as [LineEnt, CircleEnt, ArcEnt];
+    expect(l).toMatchObject({ type: 'line', a: P(0, 0), b: P(10, 5), layer: 'WALL' });
+    expect(c).toMatchObject({ type: 'circle', c: P(3, 4), r: 2, color: '#0000ff' });
+    expect(a.a1).toBeCloseTo(Math.PI / 2, 9);
+    expect(doc.layers.find((x) => x.name === 'WALL')).toMatchObject({ color: '#ff0000', linetype: 'center', visible: true });
+    expect(doc.layers.find((x) => x.name === 'OFF')).toMatchObject({ color: '#00ff00', visible: false });
+  });
+
+  it('LWPOLYLINE 볼록값과 닫힘', () => {
+    const { doc } = parseDXF(dxf(...sec('ENTITIES', 0, 'LWPOLYLINE', 8, '0', 90, 3, 70, 1, 10, 0, 20, 0, 42, 1, 10, 10, 20, 0, 10, 10, 20, 10), 0, 'EOF'));
+    const pl = doc.entities[0] as PolylineEnt;
+    expect(pl).toMatchObject({ type: 'polyline', closed: true, bulges: [1, 0, 0] });
+    near(curvePoint(curvesOf(pl)[0], 0.5), P(5, -5));
+  });
+
+  it('블록 삽입: 위치, 배율, 회전, 0 레이어는 삽입 레이어를 따름', () => {
+    const { doc } = parseDXF(dxf(
+      ...sec('BLOCKS', 0, 'BLOCK', 2, 'B1', 10, 1, 20, 0, 0, 'LINE', 8, '0', 10, 1, 20, 0, 11, 2, 21, 0, 0, 'CIRCLE', 8, '0', 10, 1, 20, 0, 40, 1, 0, 'ENDBLK'),
+      ...sec('ENTITIES', 0, 'INSERT', 8, 'P', 2, 'B1', 10, 100, 20, 50, 41, 2, 42, 2, 50, 90),
+      0, 'EOF'));
+    const [l, c] = doc.entities as [LineEnt, CircleEnt];
+    near(l.a, P(100, 50));
+    near(l.b, P(100, 52));
+    expect(l.layer).toBe('P');
+    expect(c.r).toBeCloseTo(2, 9);
+  });
+
+  it('글자: 한글 코드, 특수 기호, MTEXT 서식', () => {
+    expect(dxfString('\\U+D55C\\U+AE00 %%c10')).toBe('한글 Ø10');
+    expect(dxfString('{\\fArial|b0;굵게}\\P둘째 줄', true)).toBe('굵게 둘째 줄');
+    const { doc } = parseDXF(dxf(...sec('ENTITIES', 0, 'TEXT', 8, '0', 10, 5, 20, 6, 40, 3.5, 1, 'ABC', 50, 90), 0, 'EOF'));
+    const t = doc.entities[0] as TextEnt;
+    expect(t).toMatchObject({ text: 'ABC', size: 3.5, p: P(5, 6) });
+    expect(t.angle).toBeCloseTo(Math.PI / 2, 9);
+  });
+
+  it('인치 단위는 mm 로 바꿈', () => {
+    const { doc } = parseDXF(dxf(...sec('HEADER', 9, '$INSUNITS', 70, 1), ...sec('ENTITIES', 0, 'LINE', 8, '0', 10, 0, 20, 0, 11, 1, 21, 0), 0, 'EOF'));
+    expect((doc.entities[0] as LineEnt).b.x).toBeCloseTo(25.4, 9);
+  });
+
+  it('모르는 도형은 세어서 알려줌', () => {
+    const { skipped } = parseDXF(dxf(...sec('ENTITIES', 0, 'HATCH', 8, '0', 0, 'HATCH', 8, '0'), 0, 'EOF'));
+    expect(skipped).toEqual({ HATCH: 2 });
+  });
+
+  it('DXF 가 아니면 오류', () => {
+    expect(() => parseDXF('hello')).toThrow();
+  });
+
+  it('AngelCAD 가 내보낸 DXF 를 다시 읽음 (호, 둥근 연속선, 레이어)', () => {
+    const src = newDoc();
+    src.layers.push({ name: '중심선', color: '#ff0000', linetype: 'center', visible: true });
+    const ents: Entity[] = [
+      { id: '1', type: 'line', a: P(0, 0), b: P(50, 0), layer: '중심선' },
+      { id: '2', type: 'arc', c: P(0, 0), r: 5, a0: 0, a1: Math.PI },
+      { id: '3', type: 'polyline', pts: [P(0, 0), P(10, 0), P(10, 10)], closed: false, bulges: [0.5, 0, 0] },
+      { id: '4', type: 'rect', a: P(0, 0), b: P(20, 10) },
+      { id: '5', type: 'text', p: P(1, 2), text: '한글', size: 5 },
+    ];
+    src.entities = ents;
+    const { doc, skipped } = parseDXF(toDXF(src));
+    expect(skipped).toEqual({});
+    expect(doc.entities.map((e) => e.type)).toEqual(['line', 'arc', 'polyline', 'polyline', 'text']);
+    expect(doc.entities[0].layer).toBe('중심선');
+    expect(doc.layers.find((l) => l.name === '중심선')?.linetype).toBe('center');
+    expect((doc.entities[2] as PolylineEnt).bulges).toEqual([0.5, 0, 0]);
+    expect((doc.entities[4] as TextEnt).text).toBe('한글');
+  });
+
+  it('UTF-8 이 아니면 CP949 로 읽음', () => {
+    const cp949 = new Uint8Array([0xc7, 0xd1]); // '한'
+    expect(decodeDXF(cp949.buffer)).toBe('한');
+    expect(decodeDXF(new TextEncoder().encode('한').buffer as ArrayBuffer)).toBe('한');
+  });
+
+  it('색 번호 근사', () => {
+    expect(aciToHex(1)).toBe('#ff0000');
+    expect(aciToHex(10)).toBe('#ff0000');
+    expect(aciToHex(255)).toBe('#ffffff');
+  });
+});

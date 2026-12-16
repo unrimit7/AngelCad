@@ -297,6 +297,15 @@ try {
   const ad2 = (await ents()).find((e) => e.id === ad.id);
   if (Math.abs(ad2.b.x - 150) > 1e-3) fail('치수 연동 따라가기 ' + JSON.stringify(ad2));
 
+  // ---- DXF 불러오기 ----
+  const dxfText = ['0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', 'A', '90', '4', '70', '1', '10', '0', '20', '0', '10', '60', '20', '0', '10', '60', '20', '30', '42', '1', '10', '0', '20', '30',
+    '0', 'CIRCLE', '8', 'B', '62', '1', '10', '30', '20', '15', '40', '8', '0', 'TEXT', '8', 'A', '10', '0', '20', '-10', '40', '5', '1', '\\U+D55C\\U+AE00', '0', 'ENDSEC', '0', 'EOF', ''].join('\r\n');
+  await page.setInputFiles('#fileInput', { name: 'test.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxfText) });
+  await page.waitForFunction(() => window.__mycad.doc.entities.length === 3);
+  const dx = await ents();
+  if (dx[0].type !== 'polyline' || !dx[0].closed || dx[0].bulges?.[2] !== 1 || dx[1].color !== '#ff0000' || dx[2].text !== '한글') fail('DXF 불러오기 ' + JSON.stringify(dx));
+  await page.screenshot({ path: 'scripts/shot-dxf.png' });
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {
