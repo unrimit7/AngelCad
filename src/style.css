@@ -160,3 +160,10 @@ body.touch .dropdown .menu button { min-height: 40px; }
     box-shadow: -4px 0 16px rgba(0, 0, 0, 0.5); padding-bottom: 130px;
   }
 }
+.brand { cursor: pointer; }
+#updateBar {
+  position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 30; display: flex; gap: 8px; align-items: center;
+  background: var(--panel2); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+#updateBar button { min-height: 34px; }

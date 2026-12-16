@@ -93,3 +93,5 @@
 - 아래쪽: 확인(Enter)/취소(Esc)/123(키패드) 버튼, 실행취소, 속성(좁은 화면에서 오른쪽에 덮어 열림). 키패드 `#keypad` 의 ABC 는 명령줄에 포커스를 줘 휴대폰 자판을 띄움
 - 테스트: `node scripts/e2e-touch.mjs` (390×780 휴대폰 화면, CDP 터치 이벤트). `--shot 경로` 로 화면 캡처
 - 남은 것: 길게 누르기 메뉴, 3D 보기 터치 안내 문구, 가로 화면 최적화
+- 새 버전 (2026-12-16, src/pwa.ts): registerType 'prompt' + 직접 registerSW. 열 때/앱으로 돌아올 때/30분마다 확인. 실행취소 기록이 없고 선택 도구면 바로 적용(다시 열고 알림), 아니면 '지금 업데이트' 막대. 버전 `__APP_VERSION__`(빌드 날짜-커밋, ANGEL_VERSION 으로 덮어쓰기)은 사용법 패널 맨 아래. 테스트 `node scripts/e2e-update.mjs`
+- 휴대폰 파일 선택: accept 가 있으면 안드로이드 선택 창이 DXF/DWG 를 숨겨 폴더가 비어 보임. 터치 기기/모바일 UA 에선 accept 를 빼고, 종류는 dxf.ts `sniffKind` 로 내용 보고 판단

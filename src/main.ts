@@ -17,6 +17,7 @@ import { attachRadDim, syncAssoc } from './assoc';
 import { decodeDXF, parseDXF, sniffKind } from './dxf';
 import { toDXF, toSVG } from './export';
 import type { View3D } from './view3d';
+import { APP_VERSION, checkForUpdate, setupUpdates } from './pwa';
 
 type Tool =
   | 'select' | 'line' | 'polyline' | 'rect' | 'circle' | 'arc' | 'text' | 'dim' | 'adim' | 'rdim' | 'ddim'
@@ -1066,7 +1067,8 @@ function renderProps() {
         <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름<br/>
         <b>수정</b> M 이동 · CO 복사 · RO 회전 · MI 대칭 · O 간격띄우기 · TR 자르기 · EX 연장 · F 모깎기 · X 분해 · J 결합 · E 삭제<br/>
         <b>보기</b> Z 전체보기 · LA 레이어<br/><br/>
-        <b>색·선 종류</b> 도형을 선택하면 오른쪽에서 레이어, 색, 선 종류를 바꿀 수 있어요. 치수는 글자 크기도 따로 바꿀 수 있어요
+        <b>색·선 종류</b> 도형을 선택하면 오른쪽에서 레이어, 색, 선 종류를 바꿀 수 있어요. 치수는 글자 크기도 따로 바꿀 수 있어요<br/><br/>
+        버전 ${APP_VERSION} (왼쪽 위 AngelCAD 를 누르면 새 버전 확인)
       </div>`;
     return;
   }
@@ -1925,7 +1927,13 @@ new ResizeObserver(() => draw()).observe(canvas);
 Object.entries(toggles).forEach(([k, v]) => document.querySelectorAll(`[data-toggle="${k}"]`).forEach((b) => b.classList.toggle('on', v)));
 setTouchUI(touchUI);
 // 휴대폰 파일 선택 창은 .dxf/.dwg/.mycad 종류를 몰라서 accept 가 있으면 그 파일들이 흐리게 나와 고를 수 없음
-if (matchMedia('(pointer: coarse)').matches) $('#fileInput').removeAttribute('accept');
+if (matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent)) $('#fileInput').removeAttribute('accept');
+// 새 버전: 막 열었을 때(아직 아무것도 안 그림)는 바로 적용, 작업 중이면 '업데이트' 버튼
+setupUpdates(() => tool !== 'select' || undoStack.length > 0 || !!gripDrag, toast);
+$('.brand').addEventListener('click', () => {
+  toast(`AngelCAD ${APP_VERSION} · 새 버전 확인 중…`);
+  checkForUpdate();
+});
 setTool('select');
 renderLayerSel();
 fitView();
