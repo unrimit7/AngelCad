@@ -1,6 +1,6 @@
 import './style.css';
 import {
-  baselineShift, cloneEntity, DEFAULT_COLOR, effStyle, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc,
+  baselineShift, cloneEntity, textEm, textWidth, DEFAULT_COLOR, effStyle, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc,
   type CadDoc, type Entity, type Linetype, type Pt,
 } from './model';
 import {
@@ -739,7 +739,7 @@ function drawPrims(prims: Prim[], color: string, dashed = false, dash: number[] 
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.rotate(-p.angle);
-      ctx.font = `${px}px 'Malgun Gothic', sans-serif`;
+      ctx.font = `${textEm(p.text, p.size) * view.scale}px 'Malgun Gothic', sans-serif`;
       ctx.textAlign = p.align;
       ctx.textBaseline = 'alphabetic';
       if (p.wf && p.wf !== 1) ctx.scale(p.wf, 1);
@@ -1338,7 +1338,7 @@ function exportPNG() {
         g.save();
         g.translate(s.x, s.y);
         g.rotate(-p.angle);
-        g.font = `${p.size * k}px 'Malgun Gothic', sans-serif`;
+        g.font = `${textEm(p.text, p.size) * k}px 'Malgun Gothic', sans-serif`;
         g.textAlign = p.align;
         if (p.wf && p.wf !== 1) g.scale(p.wf, 1);
         g.fillText(p.text, 0, -baselineShift(p.valign, p.size) * k);
@@ -1801,7 +1801,7 @@ function gotoFind(step: number) {
   findIdx = (findIdx + step + findHits.length) % findHits.length;
   const e = doc.entities.find((x) => x.id === findHits[findIdx]);
   if (e?.type !== 'text') return;
-  const a = e.angle ?? 0, w = e.text.length * 0.6 * e.size;
+  const a = e.angle ?? 0, w = textWidth(e.text, e.size, e.wf);
   view.cx = e.p.x + (Math.cos(a) * w) / 2 - (Math.sin(a) * e.size) / 2;
   view.cy = e.p.y + (Math.sin(a) * w) / 2 + (Math.cos(a) * e.size) / 2;
   // 글자가 너무 작게 보이면 읽을 수 있게 확대

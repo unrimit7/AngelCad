@@ -128,11 +128,20 @@ export type TextAlign = 'left' | 'center' | 'right';
 /** base: 글자 바닥선, bottom: 아래로 내려간 획 끝, middle: 글자 높이 가운데, top: 글자 위 */
 export type TextVAlign = 'base' | 'bottom' | 'middle' | 'top';
 
-/** 글자 폭 어림 (도면 단위): 한글/한자는 글자 높이만큼, 나머지는 0.6 배 */
+const isCJK = (ch: string) => ch.codePointAt(0)! >= 0x2e80;
+
+/** CAD 의 글자 높이는 대문자(한글은 글자) 높이라서, 브라우저 글꼴 크기(em)는 그보다 크게.
+ *  맑은 고딕: 대문자 0.72em, 한글 0.85em */
+export function textEm(text: string, size: number): number {
+  for (const ch of text) if (isCJK(ch)) return size / 0.85;
+  return size / 0.72;
+}
+
+/** 글자 폭 어림 (도면 단위): 한글/한자는 1em, 나머지는 0.55em */
 export function textWidth(text: string, size: number, wf = 1): number {
   let w = 0;
-  for (const ch of text) w += ch.codePointAt(0)! >= 0x2e80 ? 1 : 0.6;
-  return w * size * wf;
+  for (const ch of text) w += isCJK(ch) ? 1 : 0.55;
+  return w * textEm(text, size) * wf;
 }
 
 /** 세로 맞춤점에서 글자 바닥선까지 (글자 위쪽 방향, 도면 단위) */

@@ -1,4 +1,4 @@
-import { baselineShift, effStyle, textWidth, isVisible, layerOf, LINETYPES, nearestAci, paperColor, type CadDoc, type Entity, type Linetype } from './model';
+import { baselineShift, effStyle, textEm, textWidth, isVisible, layerOf, LINETYPES, nearestAci, paperColor, type CadDoc, type Entity, type Linetype } from './model';
 import { docBBox, entityPrims, type Prim } from './geom';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -49,7 +49,7 @@ function primSVG(p: Prim, X: (v: number) => string, Y: (v: number) => string): s
       const deg = n((-p.angle * 180) / Math.PI);
       const anchor = p.align === 'center' ? 'middle' : p.align === 'right' ? 'end' : 'start';
       const wf = p.wf && p.wf !== 1 ? ` scale(${n(p.wf)} 1)` : '';
-      return `<text x="0" y="${n(-baselineShift(p.valign, p.size))}" font-size="${n(p.size)}" text-anchor="${anchor}" fill="currentColor" stroke="none" transform="translate(${X(p.p.x)} ${Y(p.p.y)}) rotate(${deg})${wf}">${esc(p.text)}</text>`;
+      return `<text x="0" y="${n(-baselineShift(p.valign, p.size))}" font-size="${n(textEm(p.text, p.size))}" text-anchor="${anchor}" fill="currentColor" stroke="none" transform="translate(${X(p.p.x)} ${Y(p.p.y)}) rotate(${deg})${wf}">${esc(p.text)}</text>`;
     }
   }
 }
