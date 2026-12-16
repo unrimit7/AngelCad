@@ -1,7 +1,7 @@
 import './style.css';
 import {
   baselineShift, cloneEntity, textEm, textWidth, DEFAULT_COLOR, effStyle, is3D, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc,
-  type CadDoc, type Entity, type Linetype, type Pt,
+  type CadDoc, type Entity, type Linetype, type Pt, type SheetSpec,
 } from './model';
 import {
   boxSelect, dist, docBBox, entityPrims, findSnap, nearestSnap, orthoSnap, fmt, hitTest, mid, ortho, parseCoord,
@@ -30,11 +30,11 @@ const TOOL_NAMES: Record<Tool, string> = {
 };
 
 /** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
-const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views'> = {
+const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views' | 'sheet'> = {
   l: 'line', line: 'line', pl: 'polyline', p: 'polyline', rec: 'rect', r: 'rect', c: 'circle', ci: 'circle', a: 'arc', arc: 'arc',
   t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim',
   m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
-  x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views',
+  x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views', sheet: 'sheet',
 };
 /** 명령 전에 객체를 먼저 골라야 하는 명령 */
 const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'explode', 'join'];
@@ -655,6 +655,7 @@ function submitCmd() {
   } else if (t === 'fit') fitView();
   else if (t === 'layers') openLayers();
   else if (t === 'views') void makeViews();
+  else if (t === 'sheet') void openSheet();
   else if (t) setTool(t);
   else toast(`알 수 없는 명령: ${raw}`);
 }
@@ -1078,6 +1079,7 @@ function renderProps() {
         · <b>모서리</b>: 돌출 도형의 윗면/아랫면 모서리를 둥글게(반지름) 또는 모따기(길이)로. 빼기 도형에 쓰면 구멍 입구가 넓어져요(카운터싱크)<br/>
         · <b>회전체</b>: 단면을 선과 함께 선택하고 방식을 회전체로 고르면 그 선을 축으로 돌려요<br/>
         · 내보내기의 <b>STL</b>, <b>3MF</b>는 mm 단위 3D 프린트 파일이에요. 닫힌 솔리드인지 확인해서 알려 줘요<br/>
+        · <b>도면 시트</b>(SHEET): A4/A3/A2 테두리와 표제란을 투상도 둘레에 축척대로 그려요. 내보내기의 <b>PDF</b>는 인쇄 창에서 'PDF로 저장'을 고르면 종이 크기 그대로 저장돼요<br/>
         · <b>투상도</b>(VB): 3D 솔리드를 정면도·평면도·우측면도·좌측면도·배면도·저면도로 그려 오른쪽에 놓아요 (제3각법, 가려진 모서리는 숨은선). 선/원/호라서 바로 치수를 넣을 수 있어요. 다시 누르면 새 형상으로 바꿔 그려요<br/><br/>
         <b>단축키</b><br/>
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
@@ -1457,13 +1459,86 @@ async function makeViews() {
     }
     if (!had || !doc.viewOrigin) {
       const bb = docBBox(doc);
-      const gap = bb ? Math.max(20, (bb.maxX - bb.minX) * 0.2) : 0;
+      // 나중에 도면 시트를 둘러도 스케치가 종이에 덜 걸리게 넉넉히 띄움
+      const gap = bb ? Math.max(60, (bb.maxX - bb.minX) * 0.5) : 0;
       doc.viewOrigin = bb ? { x: bb.maxX + gap, y: bb.minY } : { x: 0, y: 0 };
     }
     doc.entities.push(...layoutViews(pm, doc.viewOrigin));
   });
   fitView();
   toast('투상도를 그렸어요 (외형선, 숨은선 레이어). 치수 도구로 바로 치수를 넣을 수 있어요');
+}
+
+/** 도면 시트(테두리, 표제란) 설정 창. 적용하면 투상도(없으면 도면 전체) 둘레에 축척대로 그림 */
+async function openSheet() {
+  const S = await import('./sheet');
+  const dlg = $<HTMLDialogElement>('#sheetDlg');
+  const f = dlg.querySelector('form')!;
+  const el = (k: string) => f.elements.namedItem(k) as HTMLInputElement & HTMLSelectElement;
+  const old = doc.sheet;
+  el('scale').innerHTML = `<option value="">자동</option>` + S.SCALES.map((v) => `<option value="${v}">${S.scaleText(v)}</option>`).join('');
+  el('size').value = old?.size ?? 'A3';
+  el('portrait').value = old?.portrait ? '1' : '';
+  el('scale').value = old ? String(old.scale) : '';
+  const t = old?.title ?? { name: '', number: '', material: '', qty: '1', author: '', date: new Date().toISOString().slice(0, 10) };
+  for (const k of ['name', 'number', 'material', 'qty', 'author', 'date'] as const) el(k).value = t[k];
+  dlg.returnValue = '';
+  dlg.showModal();
+  dlg.onclose = () => {
+    if (dlg.returnValue === 'remove') {
+      if (doc.sheet) commit(() => { doc.entities = doc.entities.filter((e) => !e.sheet); delete doc.sheet; });
+      return;
+    }
+    if (dlg.returnValue !== 'ok') return;
+    const base = { size: el('size').value as 'A4' | 'A3' | 'A2', portrait: el('portrait').value === '1' };
+    const rest = doc.entities.filter((e) => !e.sheet && isVisible(doc, e));
+    const views = rest.filter((e) => e.view);
+    const bb = docBBox({ ...doc, entities: views.length ? views : rest }) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+    const scale = parseFloat(el('scale').value) || S.fitScale(bb.maxX - bb.minX, bb.maxY - bb.minY, base);
+    const same = old && old.size === base.size && !!old.portrait === base.portrait && old.scale === scale;
+    const spec: SheetSpec = {
+      ...base, scale,
+      origin: same ? old.origin : S.sheetOrigin(bb, { ...base, scale }),
+      title: { name: el('name').value, number: el('number').value, material: el('material').value, qty: el('qty').value, author: el('author').value, date: el('date').value },
+    };
+    if (!spec.portrait) delete spec.portrait;
+    commit(() => {
+      doc.entities = doc.entities.filter((e) => !e.sheet);
+      if (!doc.layers.some((l) => l.name === S.SHEET_LAYER)) doc.layers.push({ name: S.SHEET_LAYER, color: DEFAULT_COLOR, linetype: 'continuous', visible: true });
+      if (el('fitText').checked) {
+        doc.dimStyle.textSize = 3.5 * scale;
+        doc.dimStyle.arrowSize = 3 * scale;
+        doc.ltScale = scale;
+      }
+      doc.sheet = spec;
+      doc.entities.push(...S.sheetEntities(spec));
+    });
+    fitView();
+    toast(`도면 시트 ${spec.size} ${S.scaleText(scale)}. 내보내기 → PDF 로 인쇄/저장할 수 있어요`);
+  };
+}
+
+/** 도면 시트를 종이 크기 그대로 인쇄 창으로 (PDF로 저장 선택) */
+async function exportPDF() {
+  const sh = doc.sheet;
+  if (!sh) {
+    toast('먼저 위쪽 도면 시트 버튼으로 종이와 표제란을 만드세요');
+    return openSheet();
+  }
+  const { paperSize, sheetBox } = await import('./sheet');
+  const [pw, ph] = paperSize(sh);
+  const svg = toSVG(doc, { box: sheetBox(sh), scale: sh.scale }).replace(/^<\?xml[^>]*>\s*/, '');
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${sh.title.name || '도면'}</title><style>@page{size:${pw}mm ${ph}mm;margin:0}html,body{margin:0}svg{display:block;width:${pw}mm;height:${ph}mm}</style></head><body>${svg}</body></html>`;
+  const fr = document.createElement('iframe');
+  fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  fr.onload = () => {
+    fr.contentWindow?.focus();
+    fr.contentWindow?.print();
+    setTimeout(() => fr.remove(), 60000);
+  };
+  fr.srcdoc = html;
+  document.body.append(fr);
+  toast(`인쇄 창에서 대상을 'PDF로 저장'으로 고르세요 (${sh.size} ${pw}×${ph}mm, 여백 없음)`);
 }
 
 async function ensure3D(): Promise<View3D> {
@@ -1873,6 +1948,8 @@ document.addEventListener('click', (ev) => {
     case 'settings': openSettings(); break;
     case 'layers': openLayers(); break;
     case 'views': void makeViews(); break;
+    case 'sheet': void openSheet(); break;
+    case 'export-pdf': void exportPDF(); break;
     case 'touchui': setTouchUI(!touchUI, true); break;
     case 'keypad': {
       const k = $('#keypad');

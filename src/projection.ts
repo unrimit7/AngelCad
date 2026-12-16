@@ -408,7 +408,7 @@ export function layoutViews(pm: PreparedMesh, origin: Pt, views: ViewName[] = ['
   const fb = viewBox(pm, 'front'), tb = viewBox(pm, 'top');
   const W = fb.w, H = fb.h, D = tb.h;
   const g = Math.max(10, Math.ceil((0.3 * Math.max(W, H, D)) / 5) * 5);
-  const textSize = Math.max(2.5, Math.round(g * 0.25 * 2) / 2);
+  const textSize = Math.max(2.5, Math.round(g * 0.15 * 2) / 2);
   const x1 = origin.x + D + g; // 정면도 왼쪽
   const y1 = origin.y + textSize * 2 + D + g; // 정면도 아래 (아래쪽 이름 자리 포함)
   const cellOf: Record<ViewName, Pt> = {

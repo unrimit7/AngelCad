@@ -1,7 +1,7 @@
 // 실제 브라우저로 기본 흐름 확인: node scripts/e2e.mjs  (먼저 npm run build)
 import { chromium } from 'playwright-core';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 
 const exe = process.env.CHROME_PATH || [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -138,6 +138,24 @@ try {
     if (r.views !== 6 || r.hidden < 2 || r.circles < 2) fail('투상도 ' + JSON.stringify(r));
     console.log('투상도', JSON.stringify(r));
     await page.screenshot({ path: 'scripts/shot-views.png' });
+    // 도면 시트: A3, 표제란
+    await page.click('header [data-act="sheet"]');
+    await page.fill('#sheetDlg input[name="name"]', '시험 브래킷');
+    await page.click('#sheetDlg button[value="ok"]');
+    await page.waitForFunction(() => window.__mycad.doc.sheet, null, { timeout: 3000 }).catch(() => {});
+    const sh = await page.evaluate(() => ({ s: window.__mycad.doc.sheet, n: window.__mycad.doc.entities.filter((e) => e.sheet).length }));
+    if (!sh.s || sh.s.size !== 'A3' || sh.n < 20) fail('도면 시트 ' + JSON.stringify(sh));
+    console.log('도면 시트', sh.s.size, '축척', sh.s.scale, '도형', sh.n);
+    await page.screenshot({ path: 'scripts/shot-sheet.png' });
+    await page.evaluate(() => { window.print = () => {}; });
+    await page.click('.dropdown > button');
+    await page.click('[data-act="export-pdf"]');
+    await page.waitForSelector('iframe', { state: 'attached' });
+    const src = await page.evaluate(() => document.querySelector('iframe').srcdoc);
+    writeFileSync('scripts/out-sheet.html', src);
+    if (!src.includes('420mm 297mm') || !src.includes('시험 브래킷')) fail('PDF 인쇄 ' + src.slice(0, 200));
+    await page.keyboard.press('Escape');
+    await page.click('header [data-act="undo"]');
     await page.click('header [data-act="undo"]');
     await page.click('[data-act="fit"]');
   }

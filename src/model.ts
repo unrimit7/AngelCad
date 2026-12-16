@@ -32,6 +32,18 @@ interface Base {
   dash?: number[];
   /** 3D 에서 만든 투상도의 조각이면 그 보기 이름 (투상도를 다시 만들 때 지움) */
   view?: string;
+  /** 도면 시트(테두리, 표제란)의 조각이면 true (시트를 다시 만들 때 지움) */
+  sheet?: true;
+}
+
+/** 도면 시트: 종이 크기와 축척, 시트 왼쪽 아래 점(도면 좌표), 표제란 내용 */
+export interface SheetSpec {
+  size: 'A4' | 'A3' | 'A2';
+  portrait?: boolean;
+  /** 도면 mm ÷ 종이 mm (2 = 1:2) */
+  scale: number;
+  origin: Pt;
+  title: { name: string; number: string; material: string; qty: string; author: string; date: string };
 }
 
 export type Linetype = 'continuous' | 'center' | 'hidden';
@@ -219,6 +231,8 @@ export interface CadDoc {
   textStyles?: TextStyle[];
   /** 투상도를 놓은 자리 (다시 만들 때 같은 자리에 그려 사용자가 넣은 치수가 맞게) */
   viewOrigin?: Pt;
+  /** 도면 시트 (PDF 로 내보낼 종이) */
+  sheet?: SheetSpec;
 }
 
 /** 글자 모양: 이름과 CAD 글꼴 파일 (shx, ttf) */
@@ -268,6 +282,7 @@ export function parseDoc(text: string): CadDoc {
     currentLayer: current,
     ltScale: raw.ltScale > 0 ? raw.ltScale : 1,
     ...(Array.isArray(raw.textStyles) ? { textStyles: raw.textStyles } : {}),
+    ...(raw.sheet && raw.sheet.scale > 0 && raw.sheet.origin ? { sheet: raw.sheet } : {}),
     ...(raw.viewOrigin && isFinite(raw.viewOrigin.x) && isFinite(raw.viewOrigin.y) ? { viewOrigin: raw.viewOrigin } : {}),
   };
 }

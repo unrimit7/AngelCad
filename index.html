@@ -25,6 +25,7 @@
               <button data-act="export-dxf">DXF (다른 CAD)</button>
               <button data-act="export-stl">STL (3D 프린팅)</button>
               <button data-act="export-3mf">3MF (3D 프린팅)</button>
+              <button data-act="export-pdf">PDF (도면 시트 인쇄)</button>
             </div>
           </div>
         </div>
@@ -41,6 +42,7 @@
           <select id="layerSel" title="새로 그릴 도형이 들어갈 레이어"></select>
           <button data-act="layers" title="레이어 관리 (LA)">레이어</button>
           <button data-act="views" title="3D 솔리드로 정면도·평면도·측면도 등 6방향 투상도 그리기 (VB)">투상도</button>
+          <button data-act="sheet" title="A4/A3 도면 테두리와 표제란 (SHEET)">도면 시트</button>
         </div>
         <div class="group seg" id="viewmode">
           <button data-view="2d" class="on">2D</button>
@@ -130,6 +132,22 @@
         <label>화살표 크기 (mm) <input name="arrowSize" type="number" step="0.5" min="0.5" /></label>
         <label>소수점 자리수 <input name="precision" type="number" step="1" min="0" max="4" /></label>
         <div class="row"><button value="cancel">취소</button><button value="ok" class="primary">적용</button></div>
+      </form>
+    </dialog>
+    <dialog id="sheetDlg">
+      <form method="dialog">
+        <h3>도면 시트</h3>
+        <label>종이 <select name="size"><option>A4</option><option selected>A3</option><option>A2</option></select></label>
+        <label>방향 <select name="portrait"><option value="">가로</option><option value="1">세로</option></select></label>
+        <label>척도 <select name="scale"></select></label>
+        <label>도면명 <input name="name" /></label>
+        <label>도번 <input name="number" /></label>
+        <label>재질 <input name="material" /></label>
+        <label>수량 <input name="qty" /></label>
+        <label>작성 <input name="author" /></label>
+        <label>날짜 <input name="date" /></label>
+        <label title="치수 글자 3.5mm, 화살표 3mm, 점선 길이가 종이에서 이 크기로 나오게 치수 설정과 선 종류 축척을 바꿔요">치수 글자·점선을 종이에 맞춤 <input name="fitText" type="checkbox" checked /></label>
+        <div class="row"><button value="remove">시트 지우기</button><button value="cancel">취소</button><button value="ok" class="primary">적용</button></div>
       </form>
     </dialog>
     <dialog id="layerDlg">

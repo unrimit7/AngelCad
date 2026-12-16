@@ -1,13 +1,15 @@
 import { baselineShift, effStyle, textEm, textWidth, isVisible, layerOf, LINETYPES, nearestAci, paperColor, type CadDoc, type Entity, type Linetype } from './model';
-import { docBBox, entityPrims, type Prim } from './geom';
+import { docBBox, entityPrims, primsBBox, type Prim } from './geom';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const n = (v: number) => (Math.round(v * 1000) / 1000).toString();
 
 /** SVG 내보내기 (1 단위 = 1 mm) */
-export function toSVG(doc: CadDoc): string {
-  const bb = docBBox(doc) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-  const m = 10;
+/** paper 가 있으면 그 범위(도면 좌표)만 종이 크기(도면 ÷ scale mm)로: 도면 시트 인쇄용 */
+export function toSVG(doc: CadDoc, paper?: { box: { minX: number; minY: number; maxX: number; maxY: number }; scale: number }): string {
+  const bb = paper?.box ?? docBBox(doc) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+  const m = paper ? 0 : 10;
+  const k = paper?.scale ?? 1;
   const w = bb.maxX - bb.minX + m * 2;
   const h = bb.maxY - bb.minY + m * 2;
   // y 반전: svgY = maxY + m - y
@@ -16,18 +18,24 @@ export function toSVG(doc: CadDoc): string {
   const parts: string[] = [];
   for (const e of doc.entities) {
     if (!isVisible(doc, e)) continue;
+    const prims = entityPrims(e, doc.dimStyle);
+    if (paper) {
+      // 종이 밖으로 나가는 도형(시트 바깥의 스케치 등)은 넣지 않음
+      const eb = primsBBox(prims), t = 1e-6 * k;
+      if (!eb || eb.minX < bb.minX - t || eb.minY < bb.minY - t || eb.maxX > bb.maxX + t || eb.maxY > bb.maxY + t) continue;
+    }
     const st = effStyle(doc, e);
     const col = paperColor(st.color);
     const dash = st.dash.map((v) => n(v)).join(' ');
     parts.push(`<g stroke="${col}" color="${col}"${dash ? ` stroke-dasharray="${dash}"` : ''}>`);
-    for (const p of entityPrims(e, doc.dimStyle)) parts.push(primSVG(p, X, Y));
+    for (const p of prims) parts.push(primSVG(p, X, Y));
     parts.push('</g>');
   }
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${n(w)}mm" height="${n(h)}mm" viewBox="0 0 ${n(w)} ${n(h)}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${n(w / k)}mm" height="${n(h / k)}mm" viewBox="0 0 ${n(w)} ${n(h)}">`,
     `<rect width="100%" height="100%" fill="white"/>`,
-    `<g fill="none" stroke="black" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round" font-family="sans-serif">`,
+    `<g fill="none" stroke="black" stroke-width="${n(0.35 * k)}" stroke-linecap="round" stroke-linejoin="round" font-family="sans-serif">`,
     ...parts,
     `</g>`,
     `</svg>`,

@@ -4,3 +4,4 @@ dev-dist
 *.log
 scripts/*.png
 scripts/out.3mf
+scripts/out-sheet.html
