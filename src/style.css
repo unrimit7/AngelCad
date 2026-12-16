@@ -116,3 +116,47 @@ body.dropping #canvas {
   outline: 3px dashed #4ea1ff;
   outline-offset: -6px;
 }
+
+/* ---------------- 터치 모드 (휴대폰, 태블릿) ---------------- */
+button { touch-action: manipulation; }
+#loupe {
+  position: absolute; display: none; pointer-events: none; width: 128px; height: 128px; border-radius: 50%;
+  border: 2px solid var(--accent); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); z-index: 5;
+}
+#touchbar, .touch-only { display: none; }
+#keypad {
+  position: absolute; right: 8px; bottom: 8px; z-index: 6; display: grid; grid-template-columns: repeat(4, 50px); gap: 4px;
+  padding: 6px; background: rgba(38, 43, 51, 0.94); border: 1px solid var(--line); border-radius: 10px;
+}
+#keypad[hidden] { display: none; }
+#keypad button { height: 42px; font-size: 18px; padding: 0; }
+#keypad .wide { grid-column: span 2; }
+body.touch { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body.touch #app { height: 100dvh; grid-template-rows: 48px 1fr auto; }
+body.touch #topbar { gap: 10px; }
+body.touch #topbar > *, body.touch #topbar button { flex-shrink: 0; white-space: nowrap; }
+body.touch #statusbar { position: relative; z-index: 16; } /* 속성 패널을 열어도 아래 버튼은 보이게 */
+body.touch #topbar button, body.touch #topbar select { min-height: 36px; padding: 4px 11px; }
+body.touch #tools { gap: 4px; }
+body.touch #tools button { min-height: 50px; font-size: 21px; }
+body.touch #statusbar { flex-wrap: wrap; padding: 5px 8px 7px; gap: 6px; }
+body.touch #cmdline { flex: 1 1 100%; flex-wrap: wrap; row-gap: 3px; }
+body.touch #prompt { flex: 1 1 100%; font-size: 12px; white-space: normal; }
+body.touch #cmd { font-size: 16px; padding: 6px 8px; min-height: 38px; } /* 16px 미만이면 iPhone 이 화면을 확대함 */
+body.touch #touchbar { display: flex; gap: 5px; }
+body.touch #touchbar button { min-height: 38px; min-width: 50px; font-size: 14px; }
+body.touch #toggles { flex: 1 1 100%; overflow-x: auto; }
+body.touch #toggles button { min-height: 34px; padding: 4px 10px; font-size: 13px; white-space: nowrap; }
+body.touch .touch-only { display: inline-block; }
+body.touch #props input, body.touch #props select { min-height: 34px; font-size: 16px; }
+body.touch .dropdown .menu button { min-height: 40px; }
+@media (min-width: 761px) {
+  body.touch [data-act='props'] { display: none; }
+}
+@media (max-width: 760px) {
+  body.touch #app { grid-template-columns: 60px 1fr; }
+  body.touch.props-open #props {
+    display: block; position: fixed; right: 0; top: 48px; bottom: 0; width: min(300px, 86vw); z-index: 15;
+    box-shadow: -4px 0 16px rgba(0, 0, 0, 0.5); padding-bottom: 130px;
+  }
+}

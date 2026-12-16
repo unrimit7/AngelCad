@@ -31,6 +31,7 @@
           <button data-act="redo" title="다시실행 (Ctrl+Y)">↷</button>
           <button data-act="fit" title="전체 보기 (Z)">전체보기</button>
           <button data-act="settings" title="치수 설정">치수 설정</button>
+          <button data-act="touchui" title="터치 화면용 큰 버튼과 키패드 켜기/끄기">터치</button>
         </div>
         <div class="group">
           <select id="layerSel" title="새로 그릴 도형이 들어갈 레이어"></select>
@@ -70,14 +71,28 @@
         <button data-act="delete" title="삭제 (E, Delete)">✕<span>삭제</span></button>
       </nav>
       <main id="views">
-        <div id="view2d"><canvas id="canvas" tabindex="0"></canvas><div id="dyn"></div></div>
+        <div id="view2d">
+          <canvas id="canvas" tabindex="0"></canvas><div id="dyn"></div><canvas id="loupe"></canvas>
+          <div id="keypad" hidden>
+            <button data-key="7">7</button><button data-key="8">8</button><button data-key="9">9</button><button data-key="back" title="한 글자 지우기">⌫</button>
+            <button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button><button data-key="@" title="상대 좌표">@</button>
+            <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button><button data-key="," title="x,y 구분">,</button>
+            <button data-key="0">0</button><button data-key=".">.</button><button data-key="-">-</button><button data-key="&lt;" title="길이&lt;각도">&lt;</button>
+            <button data-key="abc" title="글자 자판으로 명령어나 C, R 같은 옵션 입력">ABC</button><button data-key="esc">취소</button><button data-key="enter" class="primary wide">확인</button>
+          </div>
+        </div>
         <div id="view3d" hidden><div class="hint3d">마우스 왼쪽: 회전 · 오른쪽: 이동 · 휠: 확대</div></div>
       </main>
       <aside id="props"></aside>
       <footer id="statusbar">
         <div id="cmdline">
           <span id="prompt">명령:</span>
-          <input id="cmd" autocomplete="off" spellcheck="false" placeholder="좌표 100,50 · 상대 @100,50 · 길이<각도 100<30" />
+          <input id="cmd" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="좌표 100,50 · 상대 @100,50 · 길이<각도 100<30" />
+          <span id="touchbar">
+            <button data-key="enter" class="primary" title="Enter 와 같음: 입력 확정, 명령 끝내기">확인</button>
+            <button data-key="esc" title="Esc 와 같음">취소</button>
+            <button data-act="keypad" title="숫자 키패드">123</button>
+          </span>
         </div>
         <div id="toggles">
           <span id="coords">0, 0</span>
@@ -85,6 +100,8 @@
           <button data-toggle="gridSnap" title="그리드 스냅 (F9)">그리드스냅</button>
           <button data-toggle="osnap" title="객체 스냅 (F3)">객체스냅</button>
           <button data-toggle="ortho" title="직교 (F8, 또는 Shift 누른 채)">직교</button>
+          <button data-act="undo" class="touch-only" title="실행취소">↶</button>
+          <button data-act="props" class="touch-only" title="선택한 도형의 속성">속성</button>
         </div>
       </footer>
     </div>

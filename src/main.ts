@@ -75,6 +75,15 @@ const redoStack: string[] = [];
 let fileHandle: FileSystemFileHandle | null = null;
 let view3d: View3D | null = null;
 let viewMode: '2d' | 'split' | '3d' = '2d';
+/** 터치 화면용 모양(큰 버튼, 키패드). 처음엔 기기에 맞춰 자동, 위쪽 '터치' 버튼으로 바꾸면 기억 */
+const TOUCH_UI_KEY = 'angelcad.touchUI';
+let touchUI = localStorage.getItem(TOUCH_UI_KEY) ? localStorage.getItem(TOUCH_UI_KEY) === 'on' : matchMedia('(pointer: coarse)').matches;
+/** 마지막 입력이 손가락이었는지 (잡히는 거리를 넓힘) */
+let lastTouch = false;
+/** 손가락 하나로 누르고 있는 중. 점은 뗄 때 찍음 (그동안 돋보기로 손가락 아래를 보여줌) */
+let touchTap: { id: number; s: Pt; moved: boolean; grip: boolean } | null = null;
+/** 화면 px 거리: 손가락이면 넓게 */
+const tpx = (n: number) => (lastTouch ? n * 2.2 : n);
 
 const canvas = $<HTMLCanvasElement>('#canvas');
 const ctx = canvas.getContext('2d')!;
@@ -222,7 +231,7 @@ const isShape = (e: Entity) => e.type === 'line' || e.type === 'polyline' || e.t
 
 /** 커서 아래의 도형 (위에 그린 것 먼저) */
 function pickEntity(p: Pt, ok: (e: Entity) => boolean = () => true): Entity | null {
-  const tol = 6 / view.scale;
+  const tol = tpx(6) / view.scale;
   return visEnts().reverse().find((e) => ok(e) && hitTest(e, p, tol, doc.dimStyle)) ?? null;
 }
 
@@ -248,7 +257,7 @@ function gripEnts(): Entity[] {
 
 /** 화면 점 s 근처의 그립 위치 */
 function gripAt(s: Pt): Pt | null {
-  let best: Pt | null = null, bd = GRIP_PX;
+  let best: Pt | null = null, bd = tpx(GRIP_PX);
   for (const e of gripEnts()) {
     for (const g of gripsOf(e)) {
       const d = dist(toScreen(g.p), s);
@@ -386,7 +395,7 @@ function pushPoint(p: Pt) {
       pts.push(p);
       break;
     case 'polyline':
-      if (pts.length >= 3 && dist(p, pts[0]) < 8 / view.scale) {
+      if (pts.length >= 3 && dist(p, pts[0]) < tpx(8) / view.scale) {
         finishPolyline(true);
         return;
       }
@@ -420,8 +429,8 @@ function pushPoint(p: Pt) {
     case 'rdim':
     case 'ddim':
       if (!pickedCircle) {
-        const tol = 6 / view.scale;
-        pickedCircle = visEnts().reverse().find((e) => (e.type === 'circle' || e.type === 'arc') && hitTest(e, rawCursor, tol, doc.dimStyle)) ?? null;
+        const tol = tpx(6) / view.scale;
+        pickedCircle =visEnts().reverse().find((e) => (e.type === 'circle' || e.type === 'arc') && hitTest(e, rawCursor, tol, doc.dimStyle)) ?? null;
         if (!pickedCircle) toast('원이나 호를 클릭하세요');
       } else if (pickedCircle.type === 'circle' || pickedCircle.type === 'arc') {
         const c = pickedCircle.c;
@@ -666,7 +675,7 @@ function updateCursor(screen: Pt) {
     }
   }
   if (!snap && toggles.osnap && pointInput) {
-    const s = findSnap(visEnts(), rawCursor, 10 / view.scale);
+    const s = findSnap(visEnts(), rawCursor, tpx(10) / view.scale);
     if (s) {
       snap = s;
       p = s.p;
@@ -868,7 +877,7 @@ function draw() {
       ctx.fillStyle = hot ? '#ff3b3b' : hover && dist(g.p, hover) < 1e-9 ? '#ff8fb0' : '#2f7bff';
       ctx.strokeStyle = '#e6eaef';
       ctx.lineWidth = 1;
-      const h = GRIP_PX / 2 + 0.5;
+      const h = (touchUI ? GRIP_PX * 0.9 : GRIP_PX / 2) + 0.5;
       ctx.fillRect(s.x - h, s.y - h, h * 2, h * 2);
       ctx.strokeRect(s.x - h, s.y - h, h * 2, h * 2);
     }
@@ -946,6 +955,38 @@ function draw() {
     if (box) ctx.strokeRect(s.x - 4, s.y - 4, 8, 8);
   }
   updateDyn();
+  drawLoupe();
+}
+
+const loupe = $<HTMLCanvasElement>('#loupe');
+const LOUPE = 128; // 돋보기 지름 (css px)
+const LOUPE_ZOOM = 2;
+
+/** 손가락으로 누르는 동안 손가락 아래를 확대해 위쪽에 보여줌 */
+function drawLoupe() {
+  if (!touchTap || boxStart || !mouseScreen) {
+    loupe.style.display = 'none';
+    return;
+  }
+  const dpr = window.devicePixelRatio || 1;
+  const n = Math.round(LOUPE * dpr);
+  if (loupe.width !== n) loupe.width = loupe.height = n;
+  const g = loupe.getContext('2d')!;
+  const src = LOUPE / LOUPE_ZOOM;
+  g.fillStyle = COLORS.bg;
+  g.fillRect(0, 0, n, n);
+  g.drawImage(canvas, (mouseScreen.x - src / 2) * dpr, (mouseScreen.y - src / 2) * dpr, src * dpr, src * dpr, 0, 0, n, n);
+  // 손가락 위쪽에. 위 끝에 닿으면 옆에 (아래는 손에 가려서)
+  const w = canvas.clientWidth;
+  let top = mouseScreen.y - LOUPE - 60;
+  let left = mouseScreen.x - LOUPE / 2;
+  if (top < 4) {
+    top = Math.max(4, mouseScreen.y - LOUPE / 2);
+    left = mouseScreen.x - LOUPE - 50 >= 4 ? mouseScreen.x - LOUPE - 50 : mouseScreen.x + 50;
+  }
+  loupe.style.left = `${Math.max(4, Math.min(w - LOUPE - 4, left))}px`;
+  loupe.style.top = `${top}px`;
+  loupe.style.display = 'block';
 }
 
 /** 커서 옆 길이/각도 표시 */
@@ -967,8 +1008,9 @@ function updateDyn() {
   }
   dyn.textContent = text;
   dyn.style.display = 'block';
-  dyn.style.left = `${mouseScreen.x + 18}px`;
-  dyn.style.top = `${mouseScreen.y + 18}px`;
+  // 손가락이면 가려지지 않게 화면 왼쪽 위에
+  dyn.style.left = `${lastTouch ? 8 : mouseScreen.x + 18}px`;
+  dyn.style.top = `${lastTouch ? 8 : mouseScreen.y + 18}px`;
 }
 
 function fitView() {
@@ -997,6 +1039,12 @@ function renderProps() {
     el.innerHTML = `<h4>${TOOL_NAMES[tool]}</h4>
       <div class="muted">
         도형 ${doc.entities.length}개<br/><br/>
+        ${touchUI ? `<b>터치</b><br/>
+        · 한 손가락: 누른 채 움직이면 돋보기가 손가락 아래를 보여줘요. 손을 떼는 곳에 점이 찍혀요<br/>
+        · 두 손가락: 끌면 화면 이동, 벌리기/오므리기로 확대/축소<br/>
+        · 선택: 도형을 누르면 선택에 더하고, 다시 누르면 빠져요. 빈 곳을 끌면 상자 선택<br/>
+        · 아래 <b>확인</b>은 Enter, <b>취소</b>는 Esc, <b>123</b>은 숫자 키패드 (길이, 좌표 입력)<br/>
+        · 명령어나 C, R 같은 옵션은 키패드의 <b>ABC</b>로 입력해요<br/><br/>` : ''}
         <b>사용법</b><br/>
         · 마우스: 휠 확대/축소, 가운데 버튼 드래그 화면 이동<br/>
         · 터치패드: 두 손가락 쓸기 화면 이동, 벌리기/오므리기 확대/축소<br/>
@@ -1358,15 +1406,23 @@ canvas.addEventListener('pointerdown', (ev) => {
   canvas.setPointerCapture(ev.pointerId);
   const s = screenPt(ev);
   if (ev.pointerType === 'touch') {
+    lastTouch = true;
     touches.set(ev.pointerId, s);
     if (touches.size === 2) {
       const [a, b] = [...touches.values()];
       const c = mid(a, b);
       pinch = { d: dist(a, b), c, scale: view.scale, world: toWorld(c) };
       boxStart = null;
+      // 두 손가락이면 화면 이동/확대: 첫 손가락으로 하던 것은 없던 일로
+      if (touchTap?.grip && gripDrag) cancelGrip();
+      touchTap = null;
+      draw();
       return;
     }
+    if (touches.size === 1) touchDown(s, ev.pointerId);
+    return;
   }
+  lastTouch = false;
   if (ev.button === 1) {
     panning = { sx: s.x, sy: s.y, cx: view.cx, cy: view.cy };
     ev.preventDefault();
@@ -1427,6 +1483,7 @@ canvas.addEventListener('pointermove', (ev) => {
   // 다른 창에 다녀오면 keyup 을 놓칠 수 있어 마우스 이벤트의 실제 상태로 맞춤
   shiftDown = ev.shiftKey;
   ctrlDown = ev.ctrlKey;
+  lastTouch = ev.pointerType === 'touch';
   if (ev.pointerType === 'touch' && touches.has(ev.pointerId)) {
     touches.set(ev.pointerId, s);
     if (pinch && touches.size === 2) {
@@ -1440,6 +1497,14 @@ canvas.addEventListener('pointermove', (ev) => {
       return;
     }
   }
+  if (ev.pointerType === 'touch') {
+    if (touchTap?.id !== ev.pointerId) return; // 확대 뒤 남은 손가락 등은 무시
+    if (!touchTap.moved && dist(s, touchTap.s) > 8) {
+      touchTap.moved = true;
+      // 선택 중 빈 곳에서 끌면 상자 선택
+      if ((tool === 'select' || picking) && !gripDrag) boxStart = { s: touchTap.s, w: toWorld(touchTap.s) };
+    }
+  }
   if (panning) {
     view.cx = panning.cx - (s.x - panning.sx) / view.scale;
     view.cy = panning.cy + (s.y - panning.sy) / view.scale;
@@ -1449,12 +1514,56 @@ canvas.addEventListener('pointermove', (ev) => {
   draw();
 });
 
+/** 손가락 하나가 닿음: 그립 위면 잡고, 나머지(점 찍기, 선택)는 뗄 때 처리 */
+function touchDown(s: Pt, id: number) {
+  updateCursor(s);
+  let grip = false;
+  if (!gripDrag) {
+    const g = gripAt(s);
+    if (g) {
+      startGrip(g, s);
+      grip = true;
+    }
+  }
+  touchTap = { id, s, moved: false, grip };
+  draw();
+}
+
+/** 손가락을 뗌 */
+function touchUp(ev: PointerEvent) {
+  const t = touchTap;
+  if (!t || t.id !== ev.pointerId) return draw();
+  touchTap = null;
+  if (ev.type === 'pointercancel') {
+    boxStart = null;
+    return draw();
+  }
+  if (boxStart) return; // 상자 선택은 아래 공통 처리
+  updateCursor(screenPt(ev));
+  if (t.grip) {
+    // 그립을 끌어 놓았으면 그 자리로, 그냥 눌렀으면 잡은 채로 다음 터치를 기다림
+    if (gripDrag?.moved) finishGrip(cursor);
+  } else if (gripDrag) finishGrip(cursor);
+  else if (tool === 'select' || picking) {
+    // 누르면 선택에 더하고, 이미 고른 것은 빼기 (Shift 가 없어서). 빈 곳은 선택 해제
+    const hit = pickEntity(rawCursor);
+    if (hit) {
+      if (selection.has(hit.id)) selection.delete(hit.id);
+      else selection.add(hit.id);
+    } else if (!picking) selection.clear();
+    if (picking) updatePrompt();
+    renderProps();
+  } else pushPoint(cursor);
+  draw();
+}
+
 function endPointer(ev: PointerEvent) {
   touches.delete(ev.pointerId);
   if (pinch) {
     if (touches.size < 2) pinch = null;
     return;
   }
+  if (ev.pointerType === 'touch') touchUp(ev);
   panning = null;
   // 그립을 끌어 놓았으면 끝. 제자리 클릭이면 다음 클릭까지 잡은 상태 유지 (AutoCAD 방식)
   if (gripDrag?.moved && ev.type === 'pointerup') finishGrip(cursor);
@@ -1474,7 +1583,9 @@ function endPointer(ev: PointerEvent) {
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
-canvas.addEventListener('pointerleave', () => {
+canvas.addEventListener('pointerleave', (ev) => {
+  // 손가락은 떼면 leave 가 오지만 미리보기(고무줄 선)는 계속 보여야 함
+  if (ev.pointerType === 'touch') return;
   mouseScreen = null;
   draw();
 });
@@ -1588,6 +1699,7 @@ document.addEventListener('click', (ev) => {
     m.style.top = `${r.bottom + 2}px`;
     return;
   }
+  if (b.dataset.key) return pressKey(b.dataset.key);
   if (b.dataset.tool) return setTool(b.dataset.tool as Tool);
   if (b.dataset.toggle) return toggle(b.dataset.toggle as keyof typeof toggles);
   if (b.dataset.view) return void setViewMode(b.dataset.view as '2d' | 'split' | '3d');
@@ -1628,8 +1740,39 @@ document.addEventListener('click', (ev) => {
     case 'delete': deleteSelection(); break;
     case 'settings': openSettings(); break;
     case 'layers': openLayers(); break;
+    case 'touchui': setTouchUI(!touchUI, true); break;
+    case 'keypad': {
+      const k = $('#keypad');
+      k.hidden = !k.hidden;
+      b.classList.toggle('on', !k.hidden);
+      break;
+    }
+    case 'props': document.body.classList.toggle('props-open'); break;
   }
 });
+
+/** 화면 키패드와 확인/취소 버튼 */
+function pressKey(k: string) {
+  if (k === 'enter') return submitCmd(); // 빈 칸이면 Enter 처럼 명령 끝내기/다시 실행
+  if (k === 'esc') {
+    cmd.value = '';
+    cmd.blur();
+    return cancel();
+  }
+  if (k === 'back') cmd.value = cmd.value.slice(0, -1);
+  else if (k === 'abc') return cmd.focus(); // 휴대폰 자판이 뜸
+  else cmd.value += k;
+}
+
+function setTouchUI(on: boolean, remember = false) {
+  touchUI = on;
+  if (remember) localStorage.setItem(TOUCH_UI_KEY, on ? 'on' : 'off');
+  document.body.classList.toggle('touch', on);
+  if (!on) document.body.classList.remove('props-open');
+  document.querySelectorAll('[data-act="touchui"]').forEach((b) => b.classList.toggle('on', on));
+  renderProps();
+  requestAnimationFrame(() => draw());
+}
 
 // 파일을 창에 끌어다 놓으면 열기 (.mycad, .json, .dxf)
 window.addEventListener('dragover', (ev) => {
@@ -1780,6 +1923,7 @@ lq?.setConsumer(async (params) => {
 
 new ResizeObserver(() => draw()).observe(canvas);
 Object.entries(toggles).forEach(([k, v]) => document.querySelectorAll(`[data-toggle="${k}"]`).forEach((b) => b.classList.toggle('on', v)));
+setTouchUI(touchUI);
 setTool('select');
 renderLayerSel();
 fitView();

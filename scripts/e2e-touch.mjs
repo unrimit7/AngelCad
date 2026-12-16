@@ -1,0 +1,141 @@
+// 휴대폰 화면(터치)으로 모바일 모드 흐름 확인: node scripts/e2e-touch.mjs  (먼저 npm run build)
+import { chromium } from 'playwright-core';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+
+const exe = process.env.CHROME_PATH || [
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome',
+].find((p) => existsSync(p));
+const port = 4180;
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort'], { stdio: 'ignore' });
+let browser;
+const fail = (m) => { throw new Error(m); };
+const shot = process.argv.includes('--shot');
+try {
+  await new Promise((r) => setTimeout(r, 1500));
+  browser = await chromium.launch({ executablePath: exe });
+  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: shot ? 2 : 1, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`http://localhost:${port}/`);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  if (!(await page.evaluate(() => document.body.classList.contains('touch')))) fail('터치 모드가 자동으로 켜지지 않음');
+  const cdp = await context.newCDPSession(page);
+  const box = await page.locator('#canvas').boundingBox();
+  const at = async (wx, wy) => {
+    const s = await page.evaluate(([x, y]) => window.__mycad.toScreen({ x, y }), [wx, wy]);
+    return { x: box.x + s.x, y: box.y + s.y };
+  };
+  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, i) => ({ x: p.x, y: p.y, id: i })) });
+  /** 한 손가락: from 에서 눌러 to 로 끌고 뗌 (to 없으면 제자리 탭) */
+  const drag = async (from, to = from, steps = 6) => {
+    await touch('touchStart', [from]);
+    for (let i = 1; i <= steps; i++) await touch('touchMove', [{ x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }]);
+    await touch('touchEnd', []);
+  };
+  const tapW = async (wx, wy) => { const p = await at(wx, wy); await drag(p); };
+  const ents = () => page.evaluate(() => window.__mycad.doc.entities);
+  const key = async (k) => page.click(`#keypad [data-key="${k}"]`);
+  const keys = async (s) => { for (const c of s) await key(c); };
+  const dbg = async (m) => process.env.DEBUG && console.log(m, JSON.stringify(await ents()), await page.locator('#prompt').textContent());
+
+  // 선 도구: 탭으로 첫 점, 키패드로 @50,0 확인
+  await page.click('[data-tool="line"]');
+  await tapW(0, 0);
+  await dbg('탭 후');
+  await page.click('[data-act="keypad"]');
+  if (await page.locator('#keypad').isHidden()) fail('키패드가 안 열림');
+  await keys('@50,0');
+  await key('enter');
+  await dbg('키패드 후');
+  await page.click('[data-act="keypad"]'); // 키패드가 캔버스를 가리지 않게 닫기
+  // 끌어서 놓은 자리에 점 (누른 곳이 아니라 뗀 곳)
+  const p1 = await at(50, 0), p2 = await at(50, 30);
+  await drag({ x: p1.x - 40, y: p1.y + 40 }, p2);
+  await dbg('끌기 후');
+  await page.click('#touchbar [data-key="esc"]');
+  let e = await ents();
+  if (e.length !== 2) fail(`선 개수 ${e.length}`);
+  if (Math.abs(e[0].b.x - e[0].a.x - 50) > 1e-9 || Math.abs(e[0].b.y - e[0].a.y) > 1e-9) fail('키패드 좌표 ' + JSON.stringify(e[0]));
+  // 두 번째 선은 첫 선 끝점(50,0)에서 시작해 손가락을 뗀 (50,30) 근처로
+  if (Math.abs(e[1].a.x - e[0].b.x) > 1e-9 || Math.abs(e[1].b.x - 50) > 0.5 || Math.abs(e[1].b.y - 30) > 0.5) fail('끌어 놓기 점 ' + JSON.stringify(e[1]));
+
+  // 끝점 스냅이 손가락 거리(넓게)로 잡히는지: 끝점에서 15px 떨어진 곳을 탭
+  await page.click('[data-tool="circle"]');
+  const c0 = await at(0, 0);
+  await drag({ x: c0.x + 15, y: c0.y - 3 });
+  await page.click('[data-act="keypad"]');
+  await keys('10');
+  await key('enter');
+  await page.click('[data-act="keypad"]');
+  e = await ents();
+  const circ = e.at(-1);
+  if (circ.type !== 'circle' || Math.hypot(circ.c.x - e[0].a.x, circ.c.y - e[0].a.y) > 1e-9 || circ.r !== 10) fail('원/스냅 ' + JSON.stringify(circ));
+
+  // 두 손가락 확대: 도형은 안 생기고 배율만 바뀜
+  const n0 = e.length;
+  const s0 = await page.evaluate(() => window.__mycad.view.scale);
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  await touch('touchStart', [{ x: cx - 30, y: cy }, { x: cx + 30, y: cy }]);
+  for (let i = 1; i <= 5; i++) await touch('touchMove', [{ x: cx - 30 - i * 12, y: cy }, { x: cx + 30 + i * 12, y: cy }]);
+  await touch('touchEnd', []);
+  const s1 = await page.evaluate(() => window.__mycad.view.scale);
+  if (!(s1 > s0 * 1.8)) fail(`핀치 확대 ${s0} → ${s1}`);
+  if ((await ents()).length !== n0) fail('핀치 중에 도형이 생김');
+  await page.click('[data-act="fit"]');
+
+  // 선택: 탭으로 선택, 그립을 끌어 끝점 옮기기
+  await page.click('#touchbar [data-key="esc"]');
+  await tapW(25, 0);
+  const sel = await page.evaluate(() => window.__mycad.selection());
+  if (sel.length !== 1 || sel[0] !== e[0].id) fail('탭 선택 ' + JSON.stringify(sel));
+  const g = await at(0, 0), gTo = await at(-20, 0);
+  // 그립 옆 10px 를 눌러도 잡힘
+  await drag({ x: g.x + 2, y: g.y + 10 }, gTo);
+  e = await ents();
+  if (Math.abs(e[0].a.x + 20) > 0.5) fail('그립 끌기 ' + JSON.stringify(e[0]));
+  // 빈 곳 탭: 선택 해제
+  await tapW(-5, 25);
+  if ((await page.evaluate(() => window.__mycad.selection())).length) fail('빈 곳 탭 선택 해제');
+
+  // 연속선: 확인 버튼으로 끝내기
+  await page.click('[data-tool="polyline"]');
+  await tapW(0, -20); await tapW(30, -20); await tapW(30, -40);
+  await page.click('#touchbar [data-key="enter"]');
+  e = await ents();
+  if (e.at(-1).type !== 'polyline' || e.at(-1).pts.length !== 3) fail('연속선 ' + JSON.stringify(e.at(-1)));
+
+  // 속성 패널 열기 (좁은 화면)
+  if (process.env.DEBUG) await page.screenshot({ path: 'C:/Users/JUNG/AppData/Local/Temp/claude/s/234991644918/scratchpad/m2.png' });
+  await page.click('[data-act="props"]');
+  if (await page.locator('#props').isHidden()) fail('속성 패널이 안 열림');
+  await page.click('[data-act="props"]');
+
+  // 터치 모드 끄기는 기억됨
+  await page.click('[data-act="touchui"]');
+  if (await page.evaluate(() => document.body.classList.contains('touch'))) fail('터치 모드가 안 꺼짐');
+  await page.reload();
+  if (await page.evaluate(() => document.body.classList.contains('touch'))) fail('터치 끔이 기억되지 않음');
+  await page.click('[data-act="touchui"]');
+
+  if (shot) {
+    // 그리는 중 화면 (돋보기, 키패드)
+    await page.click('[data-tool="line"]');
+    const a = await at(0, 0), b = await at(40, 25);
+    await drag(a);
+    await page.click('[data-act="keypad"]');
+    await touch('touchStart', [{ x: b.x - 20, y: b.y }]);
+    await touch('touchMove', [b]);
+    await page.screenshot({ path: process.argv[process.argv.indexOf('--shot') + 1] });
+    await touch('touchEnd', []);
+  }
+  if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
+  console.log('E2E 터치 통과');
+} finally {
+  await browser?.close();
+  server.kill();
+}
