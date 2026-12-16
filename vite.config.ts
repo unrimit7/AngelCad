@@ -21,8 +21,8 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [
     VitePWA({
-      // 새 버전은 pwa.ts 가 확인해서 알리고 적용 (그리는 중이면 버튼으로)
-      registerType: 'prompt',
+      // 새 서비스 워커는 바로 자리를 잡고(skipWaiting), 다시 열기는 pwa.ts 가 (그리는 중이면 버튼으로)
+      registerType: 'autoUpdate',
       injectRegister: false,
       includeAssets: ['angel-favicon-32.png', 'angel-apple-touch-icon.png'],
       manifest: {
@@ -41,7 +41,7 @@ export default defineConfig({
         ],
         file_handlers: [{ action: './', accept: { 'application/json': ['.mycad'], 'application/dxf': ['.dxf'], 'application/acad': ['.dwg'] } }],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png}'] },
+      workbox: { globPatterns: ['**/*.{js,css,html,svg,png}'], skipWaiting: true, clientsClaim: true },
     }),
   ],
 });

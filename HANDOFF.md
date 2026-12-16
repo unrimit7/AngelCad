@@ -95,3 +95,5 @@
 - 남은 것: 길게 누르기 메뉴, 3D 보기 터치 안내 문구, 가로 화면 최적화
 - 새 버전 (2026-12-16, src/pwa.ts): registerType 'prompt' + 직접 registerSW. 열 때/앱으로 돌아올 때/30분마다 확인. 실행취소 기록이 없고 선택 도구면 바로 적용(다시 열고 알림), 아니면 '지금 업데이트' 막대. 버전 `__APP_VERSION__`(빌드 날짜-커밋, ANGEL_VERSION 으로 덮어쓰기)은 사용법 패널 맨 아래. 테스트 `node scripts/e2e-update.mjs`
 - 휴대폰 파일 선택: accept 가 있으면 안드로이드 선택 창이 DXF/DWG 를 숨겨 폴더가 비어 보임. 터치 기기/모바일 UA 에선 accept 를 빼고, 종류는 dxf.ts `sniffKind` 로 내용 보고 판단
+- 2026-12-16 수정: 새 서비스 워커는 skipWaiting/clientsClaim (vite.config workbox 에 직접. injectRegister false 면 autoUpdate 만으론 안 켜짐). 'prompt' 방식은 옛 버전 탭이 새 워커를 기다리게 해서 탭을 다 닫기 전엔 안 바뀌었음. pwa.ts 는 controllerchange 때 다시 열기(작업 중이면 버튼)
+- 앱 설치 버튼 `#installBtn`: beforeinstallprompt(크롬, 삼성 인터넷)이 오면 보임, 아이폰은 방법 안내. 사용자 휴대폰 브라우저는 크롬이 아님(삼성 인터넷으로 추정)

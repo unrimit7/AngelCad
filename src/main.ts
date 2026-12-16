@@ -17,7 +17,7 @@ import { attachRadDim, syncAssoc } from './assoc';
 import { decodeDXF, parseDXF, sniffKind } from './dxf';
 import { toDXF, toSVG } from './export';
 import type { View3D } from './view3d';
-import { APP_VERSION, checkForUpdate, setupUpdates } from './pwa';
+import { APP_VERSION, checkForUpdate, setupInstall, setupUpdates } from './pwa';
 
 type Tool =
   | 'select' | 'line' | 'polyline' | 'rect' | 'circle' | 'arc' | 'text' | 'dim' | 'adim' | 'rdim' | 'ddim'
@@ -1930,6 +1930,7 @@ setTouchUI(touchUI);
 if (matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent)) $('#fileInput').removeAttribute('accept');
 // 새 버전: 막 열었을 때(아직 아무것도 안 그림)는 바로 적용, 작업 중이면 '업데이트' 버튼
 setupUpdates(() => tool !== 'select' || undoStack.length > 0 || !!gripDrag, toast);
+setupInstall($('#installBtn'), toast);
 $('.brand').addEventListener('click', () => {
   toast(`AngelCAD ${APP_VERSION} · 새 버전 확인 중…`);
   checkForUpdate();

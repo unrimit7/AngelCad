@@ -122,6 +122,12 @@ try {
   await page.waitForFunction(() => window.__mycad.doc.entities.length === 1);
   if ((await ents())[0].b.x !== 70) fail('.txt 로 바뀐 DXF ' + JSON.stringify(await ents()));
 
+  // 앱 설치 버튼: 브라우저가 설치할 수 있다고 알려 주면 보임
+  if (await page.locator('#installBtn').isVisible()) fail('설치 버튼이 처음부터 보임');
+  await page.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt'), { prompt: async () => { window.__prompted = true; }, userChoice: Promise.resolve({ outcome: 'accepted' }) })));
+  await page.click('#installBtn');
+  if (!(await page.evaluate(() => window.__prompted))) fail('설치 창을 안 띄움');
+
   // 터치 모드 끄기는 기억됨
   await page.click('[data-act="touchui"]');
   if (await page.evaluate(() => document.body.classList.contains('touch'))) fail('터치 모드가 안 꺼짐');
