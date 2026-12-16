@@ -14,7 +14,7 @@ import {
 import { hangulToKeys } from './hangul';
 import { gripsOf, moveGrip } from './grip';
 import { attachRadDim, syncAssoc } from './assoc';
-import { decodeDXF, parseDXF } from './dxf';
+import { decodeDXF, parseDXF, sniffKind } from './dxf';
 import { toDXF, toSVG } from './export';
 import type { View3D } from './view3d';
 
@@ -1263,12 +1263,12 @@ function openText(text: string, handle: FileSystemFileHandle | null = null) {
   }
 }
 
-/** 파일 열기: .dxf 는 불러와서 새 도면으로 (저장은 .mycad 로), 나머지는 AngelCAD 도면 */
+/** 파일 열기: DXF/DWG 는 불러와서 새 도면으로 (저장은 .mycad 로), 나머지는 AngelCAD 도면 */
 async function openFile(f: File, handle: FileSystemFileHandle | null = null) {
-  if (!/\.(dxf|dwg)$/i.test(f.name)) return openText(await f.text(), handle);
+  let buf = await f.arrayBuffer();
+  const kind = sniffKind(new TextDecoder('latin1').decode(buf.slice(0, 64)), f.name);
+  if (kind === 'doc') return openText(new TextDecoder().decode(buf), handle);
   try {
-    let buf = await f.arrayBuffer();
-    const kind = /^AC10\d\d/.test(new TextDecoder('latin1').decode(buf.slice(0, 6))) ? 'DWG' : 'DXF';
     if (kind === 'DWG') {
       // DWG 해석기(약 8MB)는 DWG 를 열 때만 내려받음
       toast('DWG 를 읽는 중이에요… (처음 한 번은 해석기를 내려받아요)');
@@ -1924,6 +1924,8 @@ lq?.setConsumer(async (params) => {
 new ResizeObserver(() => draw()).observe(canvas);
 Object.entries(toggles).forEach(([k, v]) => document.querySelectorAll(`[data-toggle="${k}"]`).forEach((b) => b.classList.toggle('on', v)));
 setTouchUI(touchUI);
+// 휴대폰 파일 선택 창은 .dxf/.dwg/.mycad 종류를 몰라서 accept 가 있으면 그 파일들이 흐리게 나와 고를 수 없음
+if (matchMedia('(pointer: coarse)').matches) $('#fileInput').removeAttribute('accept');
 setTool('select');
 renderLayerSel();
 fitView();

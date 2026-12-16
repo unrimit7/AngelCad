@@ -115,6 +115,13 @@ try {
   if (await page.locator('#props').isHidden()) fail('속성 패널이 안 열림');
   await page.click('[data-act="props"]');
 
+  // 휴대폰 파일 선택: 종류 제한 없음, 이름이 .txt 로 바뀐 DXF 도 내용으로 열림
+  if (await page.locator('#fileInput').getAttribute('accept')) fail('휴대폰인데 파일 종류 제한(accept)이 있음');
+  const dxf = '0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n70\n21\n0\n0\nENDSEC\n0\nEOF\n';
+  await page.locator('#fileInput').setInputFiles({ name: '도면.dxf.txt', mimeType: 'text/plain', buffer: Buffer.from(dxf) });
+  await page.waitForFunction(() => window.__mycad.doc.entities.length === 1);
+  if ((await ents())[0].b.x !== 70) fail('.txt 로 바뀐 DXF ' + JSON.stringify(await ents()));
+
   // 터치 모드 끄기는 기억됨
   await page.click('[data-act="touchui"]');
   if (await page.evaluate(() => document.body.classList.contains('touch'))) fail('터치 모드가 안 꺼짐');

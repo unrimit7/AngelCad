@@ -436,3 +436,13 @@ export function decodeDXF(buf: ArrayBuffer): string {
   }
 }
 
+
+/** 파일 앞부분(latin1 로 읽은 64바이트쯤)으로 종류 판단. 휴대폰은 내려받은 파일 이름에 .txt 가 붙거나 확장자가 없을 수 있어서 이름보다 내용이 먼저 */
+export function sniffKind(head: string, name: string): 'DWG' | 'DXF' | 'doc' {
+  if (/^AC10\d\d/.test(head)) return 'DWG';
+  if (head.startsWith(BIN_SENTINEL)) return 'DXF';
+  const t = head.replace(/^(\xef\xbb\xbf|\xff\xfe|\xfe\xff)/, '').replace(/\0/g, ''); // BOM, UTF-16 의 0 바이트
+  if (/^\s*(0\s*\r?\n\s*(SECTION|EOF)\b|999\s*\r?\n)/.test(t)) return 'DXF';
+  if (/^\s*[{[]/.test(t)) return 'doc';
+  return /\.dwg$/i.test(name) ? 'DWG' : /\.dxf$/i.test(name) ? 'DXF' : 'doc';
+}

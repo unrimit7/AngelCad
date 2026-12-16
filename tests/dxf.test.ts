@@ -1,6 +1,6 @@
 // DXF 불러오기 테스트: 직접 만든 DXF 조각과, AngelCAD 가 내보낸 DXF 다시 읽기
 import { describe, expect, it } from 'vitest';
-import { aciToHex, decodeDXF, dxfString, parseDXF } from '../src/dxf';
+import { aciToHex, decodeDXF, dxfString, parseDXF, sniffKind } from '../src/dxf';
 import { binaryDXF } from './binary-dxf';
 import { toDXF } from '../src/export';
 import { newDoc, type ArcEnt, type CircleEnt, type Entity, type LineEnt, type PolylineEnt, type TextEnt } from '../src/model';
@@ -138,5 +138,18 @@ describe('바이너리 DXF', () => {
       const { doc } = parseDXF(decodeDXF(binaryDXF(g, wide)));
       expect(doc.entities[0]).toMatchObject({ type: 'line', layer: '도면', color: '#ff0000', a: { x: 1.5, y: 2 }, b: { x: 10, y: 2 } });
     }
+  });
+});
+
+describe('sniffKind (휴대폰에서 이름이 바뀐 파일)', () => {
+  it('이름보다 내용으로 판단', () => {
+    expect(sniffKind('  0\r\nSECTION\r\n  2\r\nHEADER', '도면.dxf.txt')).toBe('DXF');
+    expect(sniffKind('999\nmade by\n  0\nSECTION', 'download')).toBe('DXF');
+    expect(sniffKind('\xef\xbb\xbf0\nSECTION', 'a.bin')).toBe('DXF');
+    expect(sniffKind('\xff\xfe0\0\n\0S\0E\0C\0T\0I\0O\0N\0', 'a')).toBe('DXF');
+    expect(sniffKind('AC1032\0\0', '도면')).toBe('DWG');
+    expect(sniffKind('{"format":"mycad"', '도면.dxf')).toBe('doc');
+    expect(sniffKind('xx', '도면.DWG')).toBe('DWG');
+    expect(sniffKind('xx', '도면.mycad')).toBe('doc');
   });
 });
