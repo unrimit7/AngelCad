@@ -1,4 +1,4 @@
-import { effStyle, isVisible, layerOf, LINETYPES, nearestAci, paperColor, type CadDoc, type Entity } from './model';
+import { effStyle, isVisible, layerOf, LINETYPES, nearestAci, paperColor, type CadDoc, type Entity, type Linetype } from './model';
 import { docBBox, entityPrims, type Prim } from './geom';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -82,21 +82,42 @@ export function toDXF(doc: CadDoc): string {
   g(9, '$LTSCALE');
   g(40, doc.ltScale);
   g(0, 'ENDSEC');
+  // 불러온 도면의 점선 모양(dash)은 모양마다 선 종류를 하나씩 만들어 그대로 저장 (예: HIDDEN_1)
+  const custom = new Map<string, { name: string; dash: number[] }>();
+  const ltName = (lt: Linetype, dash?: number[]) => {
+    if (!dash?.length) return LINETYPES[lt].dxf;
+    const key = lt + ':' + dash.join(',');
+    let c = custom.get(key);
+    if (!c) {
+      const k = [...custom.values()].filter((x) => x.name.startsWith(LINETYPES[lt].dxf + '_')).length + 1;
+      custom.set(key, (c = { name: `${LINETYPES[lt].dxf}_${k}`, dash }));
+    }
+    return c.name;
+  };
+  const layerLt = new Map(doc.layers.map((l) => [l.name, ltName(l.linetype, l.dash)]));
+  const entLt = new Map<string, string>();
+  for (const e of doc.entities) {
+    if (isAnno(e) || (!e.linetype && !e.dash)) continue;
+    entLt.set(e.id, ltName(e.linetype ?? layerOf(doc, e).linetype, e.dash));
+  }
   // 선 종류와 레이어 표
   g(0, 'SECTION');
   g(2, 'TABLES');
   g(0, 'TABLE');
   g(2, 'LTYPE');
-  g(70, Object.keys(LINETYPES).length);
-  for (const lt of Object.values(LINETYPES)) {
+  const ltypes = [...Object.values(LINETYPES).map((lt) => ({ name: lt.dxf, dash: lt.dash })), ...custom.values()];
+  g(70, ltypes.length);
+  for (const lt of ltypes) {
+    // 빈칸부터 시작하는 모양은 앞의 길이 0 선을 빼고 음수(빈칸)로 시작
+    const d = lt.dash[0] === 0 && lt.dash.length > 1 ? lt.dash.slice(1).map((v, i) => (i % 2 ? v : -v)) : lt.dash.map((v, i) => (i % 2 ? -v : v));
     g(0, 'LTYPE');
-    g(2, lt.dxf);
+    g(2, lt.name);
     g(70, 0);
-    g(3, lt.dxf);
+    g(3, lt.name);
     g(72, 65);
-    g(73, lt.dash.length);
-    g(40, lt.dash.reduce((a, b) => a + b, 0));
-    lt.dash.forEach((v, i) => g(49, i % 2 ? -v : v));
+    g(73, d.length);
+    g(40, d.reduce((a, b) => a + Math.abs(b), 0));
+    d.forEach((v) => g(49, v));
   }
   g(0, 'ENDTAB');
   // 글자 모양: 한글이 ? 로 나오지 않게 트루타입 글꼴(맑은 고딕)
@@ -122,7 +143,7 @@ export function toDXF(doc: CadDoc): string {
     g(2, dxfText(l.name));
     g(70, 0);
     g(62, nearestAci(l.color) * (l.visible ? 1 : -1)); // 음수: 꺼진 레이어
-    g(6, LINETYPES[l.linetype].dxf);
+    g(6, layerLt.get(l.name)!);
   }
   g(0, 'ENDTAB');
   g(0, 'ENDSEC');
@@ -135,7 +156,8 @@ export function toDXF(doc: CadDoc): string {
       g(0, type);
       g(8, lay);
       if (e.color) g(62, nearestAci(e.color));
-      if (e.linetype && !isAnno(e)) g(6, LINETYPES[e.linetype].dxf);
+      const lt = entLt.get(e.id);
+      if (lt) g(6, lt);
     };
     // 호와 볼록값이 있는 연속선은 DXF 의 ARC / 볼록값(42) 으로 그대로 저장
     if (e.type === 'arc') {

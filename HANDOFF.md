@@ -57,7 +57,7 @@
 - 치수 `textSize`: 그 치수만의 글자 크기. entityPrims 에서 치수 설정 대신 씀
 - 흰색(#ffffff)은 화면에서는 종류별 기본 색(치수 하늘색 등), PNG/SVG 에서는 검정
 - 선 종류 대시는 mm 단위 (model.ts LINETYPES) × ltScale. 화면에서 너무 촘촘하면 실선
-- 불러온 DXF/DWG 는 LTYPE 표의 실제 대시 모양을 `dash`(레이어, 도형)에 mm 로 저장. LTSCALE × 단위 × 도형별 축척(48)을 미리 곱하고 doc.ltScale 은 1. BYBLOCK 은 INSERT 의 선 종류를 따름. 속성창/레이어 창에서 선 종류를 바꾸면 dash 는 지워지고 기본 모양으로. DXF 내보내기는 아직 기본 선 종류 이름만 씀
+- 불러온 DXF/DWG 는 LTYPE 표의 실제 대시 모양을 `dash`(레이어, 도형)에 mm 로 저장. LTSCALE × 단위 × 도형별 축척(48)을 미리 곱하고 doc.ltScale 은 1. BYBLOCK 은 INSERT 의 선 종류를 따름. 속성창/레이어 창에서 선 종류를 바꾸면 dash 는 지워지고 기본 모양으로. DXF 내보내기는 dash 모양마다 HIDDEN_1, CENTER_2 같은 선 종류를 만들어 그대로 씀 (도형별 축척은 모양에 들어가 있어 48 은 안 씀)
 - 숨긴 레이어: 화면, 선택, 스냅, 자르기 경계, PNG/SVG/3D 에서 빠지고 DXF 에는 꺼진 레이어(음수 색)로 들어감
 - DXF: TABLES(LTYPE, LAYER) 추가, 도형별 색은 가까운 AutoCAD 색 번호 1~9(62), 선 종류(6)
 - 위쪽 레이어 선택 상자 = 새로 그릴 레이어, `LA` 명령 또는 레이어 버튼 = 레이어 관리 창

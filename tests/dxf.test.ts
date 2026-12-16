@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { aciToHex, decodeDXF, dxfString, parseDXF, sniffKind } from '../src/dxf';
 import { binaryDXF } from './binary-dxf';
 import { toDXF } from '../src/export';
-import { newDoc, type ArcEnt, type CircleEnt, type Entity, type LineEnt, type PolylineEnt, type TextEnt } from '../src/model';
+import { effStyle, newDoc, parseDoc, type ArcEnt, type CircleEnt, type Entity, type LineEnt, type PolylineEnt, type TextEnt } from '../src/model';
 import { curvesOf, curvePoint } from '../src/curve';
 
 /** [코드, 값, 코드, 값, ...] → DXF 글 */
@@ -56,6 +56,30 @@ describe('DXF 불러오기', () => {
     expect(c.dash![0]).toBeCloseTo(0.075, 9);
     expect(c.dash![1]).toBeCloseTo(2.5, 9);
     expect(d).toMatchObject({ linetype: 'hidden', dash: [2.5, 1.25] });
+  });
+
+  it('불러온 점선 모양은 DXF 로 저장했다 다시 열어도 그대로', () => {
+    const { doc } = parseDXF(dxf(
+      ...sec('HEADER', 9, '$LTSCALE', 40, 10),
+      ...sec('TABLES',
+        0, 'TABLE', 2, 'LTYPE',
+        0, 'LTYPE', 2, 'CENTER', 73, 4, 40, 2, 49, 1.25, 49, -0.25, 49, 0.25, 49, -0.25,
+        0, 'LTYPE', 2, 'GAPFIRST', 73, 2, 40, 1, 49, -0.5, 49, 0.5,
+        0, 'ENDTAB',
+        0, 'TABLE', 2, 'LAYER', 0, 'LAYER', 2, 'C', 70, 0, 62, 7, 6, 'CENTER', 0, 'ENDTAB'),
+      ...sec('ENTITIES',
+        0, 'LINE', 8, 'C', 10, 0, 20, 0, 11, 10, 21, 0,
+        0, 'LINE', 8, 'C', 48, 0.5, 10, 0, 20, 0, 11, 10, 21, 0,
+        0, 'LINE', 8, '0', 6, 'GAPFIRST', 10, 0, 20, 0, 11, 10, 21, 0),
+      0, 'EOF'));
+    const back = parseDXF(toDXF(doc)).doc;
+    expect(back.layers.find((l) => l.name === 'C')).toMatchObject({ linetype: 'center', dash: [12.5, 2.5, 2.5, 2.5] });
+    back.entities.forEach((e, i) => expect(effStyle(back, e).dash).toEqual(effStyle(doc, doc.entities[i]).dash));
+    expect(effStyle(back, back.entities[1]).dash).toEqual([6.25, 1.25, 1.25, 1.25]);
+    expect(effStyle(back, back.entities[2]).dash).toEqual([0, 5, 5]);
+    // .mycad 로 저장했다 열어도 그대로
+    const saved = parseDoc(JSON.stringify(doc));
+    saved.entities.forEach((e, i) => expect(effStyle(saved, e).dash).toEqual(effStyle(doc, doc.entities[i]).dash));
   });
 
   it('LWPOLYLINE 볼록값과 닫힘', () => {
