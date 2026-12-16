@@ -41,7 +41,7 @@ export default defineConfig({
         ],
         file_handlers: [{ action: './', accept: { 'application/json': ['.mycad'], 'application/dxf': ['.dxf'], 'application/acad': ['.dwg'] } }],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png}'], skipWaiting: true, clientsClaim: true },
+      workbox: { globPatterns: ['**/*.{js,css,html,svg,png}', 'assets/manifold-*.wasm'], skipWaiting: true, clientsClaim: true },
     }),
   ],
 });

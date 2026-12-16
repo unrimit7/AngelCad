@@ -11,6 +11,12 @@ interface Base {
   height?: number;
   /** 3D 바닥 높이 (z) */
   elevation?: number;
+  /** 3D 에서 다른 솔리드와 합칠지(기본) 뺄지(구멍, 홈) */
+  solidOp?: 'cut';
+  /** 회전체 각도(°). 있으면 돌출 대신 axis 를 축으로 회전 */
+  revolve?: number;
+  /** 회전 축 (도면 위 두 점). 없으면 도형 왼쪽 끝 세로선 */
+  axis?: { a: Pt; b: Pt };
   /** 레이어 이름. 없으면 '0' */
   layer?: string;
   /** 색 (#rrggbb). 없으면 레이어 색 */
@@ -289,4 +295,9 @@ export function styleOf(e: Entity): Pick<Base, 'layer' | 'color' | 'linetype' | 
 /** 3D 로 돌출 가능한 닫힌 도형인지 */
 export function isClosedShape(e: Entity): e is RectEnt | CircleEnt | PolylineEnt {
   return e.type === 'rect' || e.type === 'circle' || (e.type === 'polyline' && e.closed && e.pts.length >= 3);
+}
+
+/** 3D 솔리드가 되는 도형 (높이가 있거나 회전체) */
+export function is3D(e: Entity): boolean {
+  return isClosedShape(e) && ((e.height ?? 0) > 0 || (e.revolve ?? 0) > 0);
 }

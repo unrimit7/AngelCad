@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@mlightcad/libredwg-web": "^0.9.12",
+    "manifold-3d": "^4.0.0",
     "three": "^0.187.0"
   },
   "devDependencies": {

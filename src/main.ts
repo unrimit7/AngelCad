@@ -1,6 +1,6 @@
 import './style.css';
 import {
-  baselineShift, cloneEntity, textEm, textWidth, DEFAULT_COLOR, effStyle, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc,
+  baselineShift, cloneEntity, textEm, textWidth, DEFAULT_COLOR, effStyle, is3D, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc,
   type CadDoc, type Entity, type Linetype, type Pt,
 } from './model';
 import {
@@ -1072,7 +1072,10 @@ function renderProps() {
         · 치수는 도형 점에 붙어서, 도형을 옮기거나 늘이면 따라가요<br/>
         · 열기에서 DXF, DWG 파일도 불러올 수 있어요. 파일을 화면에 끌어다 놓아도 열려요<br/><br/>
         <b>3D</b><br/>
-        · 사각형/원/닫힌 연속선을 선택하고 <b>높이</b>를 입력하면 돌출돼요. 위의 <b>2D+3D</b>나 <b>3D</b>로 확인하세요.<br/><br/>
+        · 사각형/원/닫힌 연속선을 선택하고 <b>높이</b>를 입력하면 돌출돼요. 위의 <b>2D+3D</b>나 <b>3D</b>로 확인하세요.<br/>
+        · <b>빼기</b>로 바꾼 도형은 겹친 솔리드에서 파내요. 관통 구멍은 같은 높이, 홈은 <b>바닥 Z</b>를 올려서<br/>
+        · <b>회전체</b>: 단면을 선과 함께 선택하고 방식을 회전체로 고르면 그 선을 축으로 돌려요<br/>
+        · 내보내기의 <b>STL</b>, <b>3MF</b>는 mm 단위 3D 프린트 파일이에요. 닫힌 솔리드인지 확인해서 알려 줘요<br/><br/>
         <b>단축키</b><br/>
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
         <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름<br/>
@@ -1150,9 +1153,18 @@ function renderProps() {
   }
   const solids = sel.filter(isClosedShape);
   if (solids.length) {
-    fields.push(`<div class="sec"><h4>3D 돌출</h4></div>`);
-    num('height', '높이', solids[0].height ?? 0);
-    num('elevation', '바닥 Z', solids[0].elevation ?? 0);
+    const s0 = solids[0];
+    const rev = (s0.revolve ?? 0) > 0;
+    fields.push(`<div class="sec"><h4>3D</h4></div>`);
+    field('방식', `<select data-k="solidKind">${opt('extrude', '돌출', !rev)}${opt('revolve', '회전체', rev)}</select>`);
+    field('종류', `<select data-k="solidOp">${opt('', '합치기 (살)', s0.solidOp !== 'cut')}${opt('cut', '빼기 (구멍, 홈)', s0.solidOp === 'cut')}</select>`);
+    if (rev) {
+      num('revolve', '회전 각도(°)', s0.revolve ?? 360);
+      field('회전 축', `<span class="muted">${s0.axis ? '지정한 선' : '도형 왼쪽 세로선'}</span>`);
+      if (sel.some((e) => e.type === 'line')) fields.push(`<div class="sec"><button data-act="axis-from-line">선택한 선을 회전 축으로</button></div>`);
+      else fields.push(`<div class="field"><span class="muted">축을 바꾸려면 도형과 선을 함께 선택하세요</span></div>`);
+    } else num('height', '높이', s0.height ?? 0);
+    num('elevation', '바닥 Z', s0.elevation ?? 0);
   }
   fields.push(`<div class="sec"><button data-act="delete">삭제</button></div>`);
   el.innerHTML = `<h4>${title}</h4>${fields.join('')}`;
@@ -1187,6 +1199,25 @@ function applyProp(key: string, input: HTMLInputElement) {
         if (e.type !== 'dim' && e.type !== 'rdim') continue;
         if (v > 0) e.textSize = v;
         else delete e.textSize;
+      }
+      return;
+    }
+    if (key === 'solidKind' || key === 'solidOp' || key === 'revolve') {
+      const line = sel.find((e) => e.type === 'line');
+      for (const e of sel) {
+        if (!isClosedShape(e)) continue;
+        if (key === 'solidOp') {
+          if (input.value === 'cut') e.solidOp = 'cut';
+          else delete e.solidOp;
+        } else if (key === 'revolve') {
+          if (!isNaN(v)) e.revolve = Math.min(360, Math.max(1, v));
+        } else if (input.value === 'revolve') {
+          e.revolve = 360;
+          if (line?.type === 'line') e.axis = { a: { ...line.a }, b: { ...line.b } };
+        } else {
+          delete e.revolve;
+          delete e.axis;
+        }
       }
       return;
     }
@@ -1365,10 +1396,25 @@ function exportPNG() {
   c.toBlob((b) => b && download('도면.png', b, 'image/png'));
 }
 
+/** 3D 프린트 파일 내보내기: 합치기/빼기한 솔리드가 닫혀 있는지 확인하고 크기를 알려 줌 */
+async function exportPrint(kind: 'stl' | '3mf') {
+  if (!doc.entities.some(is3D)) return toast('높이가 있거나 회전체인 3D 도형이 없어요');
+  const v = await ensure3D();
+  v.update(doc);
+  const r = v.solid();
+  if (!r) return toast('합치기 도형이 없어요 (빼기 도형만 있어요)');
+  const [{ isWatertight }, { to3MF, toSTL }] = await Promise.all([import('./solid'), import('./meshfile')]);
+  if (kind === '3mf') download('도면.3mf', to3MF(r.mesh), 'model/3mf');
+  else download('도면.stl', toSTL(r.mesh), 'model/stl');
+  const sz = r.box.max.map((m, i) => fmt(m - r.box.min[i], 1)).join(' × ');
+  const ok = r.status === 'NoError' && isWatertight(r.mesh);
+  toast(`${ok ? '닫힌 솔리드 확인' : '주의: 열린 곳이 있어 프린트가 안 될 수 있어요'} · ${sz} mm · 부피 ${fmt(r.volume / 1000, 2)} cm³` + (r.parts > 1 ? ` · 떨어진 덩어리 ${r.parts}개` : ''));
+}
+
 async function ensure3D(): Promise<View3D> {
   if (!view3d) {
-    const { mount3D } = await import('./view3d');
-    view3d = mount3D($('#view3d'), doc);
+    const { open3D } = await import('./view3d');
+    view3d = await open3D($('#view3d'), doc);
   }
   return view3d;
 }
@@ -1381,7 +1427,7 @@ async function setViewMode(m: '2d' | 'split' | '3d') {
   if (m !== '2d') {
     const v = await ensure3D();
     v.resize();
-    if (!doc.entities.some((e) => isClosedShape(e) && (e.height ?? 0) > 0)) toast('사각형/원을 선택하고 오른쪽 패널에서 높이를 넣으면 3D로 돌출돼요');
+    if (!doc.entities.some(is3D)) toast('사각형/원을 선택하고 오른쪽 패널에서 높이를 넣으면 3D로 돌출돼요');
   }
   requestAnimationFrame(() => (m === '3d' ? undefined : fitView()));
 }
@@ -1753,11 +1799,18 @@ document.addEventListener('click', (ev) => {
     case 'export-dxf': download('도면.dxf', dxfBytes(toDXF(doc)), 'application/dxf'); break;
     case 'export-png': exportPNG(); break;
     case 'export-stl':
-      void ensure3D().then((v) => {
-        if (!doc.entities.some((e) => isClosedShape(e) && (e.height ?? 0) > 0)) return toast('높이가 있는 3D 도형이 없어요');
-        download('도면.stl', v.exportSTL(), 'model/stl');
+    case 'export-3mf':
+      void exportPrint(b.dataset.act === 'export-3mf' ? '3mf' : 'stl');
+      break;
+    case 'axis-from-line': {
+      const sel = doc.entities.filter((e) => selection.has(e.id));
+      const line = sel.find((e) => e.type === 'line');
+      if (line?.type !== 'line') break;
+      commit(() => {
+        for (const e of sel) if (isClosedShape(e)) Object.assign(e, { revolve: e.revolve || 360, axis: { a: { ...line.a }, b: { ...line.b } } });
       });
       break;
+    }
     case 'undo': undo(); break;
     case 'redo': redo(); break;
     case 'fit': fitView(); break;

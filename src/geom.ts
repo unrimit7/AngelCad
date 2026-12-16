@@ -321,6 +321,11 @@ export function findSnap(ents: Entity[], p: Pt, tol: number): SnapPt | null {
 // ---------- 변형 ----------
 
 export function translateEntity(e: Entity, d: Pt): Entity {
+  const r = translateBody(e, d);
+  return e.axis ? { ...r, axis: { a: add(e.axis.a, d), b: add(e.axis.b, d) } } : r;
+}
+
+function translateBody(e: Entity, d: Pt): Entity {
   const t = (p: Pt) => add(p, d);
   switch (e.type) {
     case 'line':

@@ -9,7 +9,8 @@ import { entityPrims, shapePts } from './geom';
 
 const EPS = 1e-7;
 const angOf = (c: Pt, p: Pt) => Math.atan2(p.y - c.y, p.x - c.x);
-const keep3D = (e: Entity) => ({ ...styleOf(e), ...(e.height !== undefined ? { height: e.height } : {}), ...(e.elevation !== undefined ? { elevation: e.elevation } : {}) });
+const keep3D = (e: Entity) => ({ ...styleOf(e), ...(e.height !== undefined ? { height: e.height } : {}), ...(e.elevation !== undefined ? { elevation: e.elevation } : {}),
+  ...(e.solidOp ? { solidOp: e.solidOp } : {}), ...(e.revolve ? { revolve: e.revolve } : {}), ...(e.axis ? { axis: e.axis } : {}) });
 
 /** 자르기/연장의 경계가 되는 도형 (치수, 글자 제외) */
 const isGeom = (e: Entity) => e.type === 'line' || e.type === 'polyline' || e.type === 'rect' || e.type === 'circle' || e.type === 'arc';
@@ -306,6 +307,11 @@ export function mirror(p1: Pt, p2: Pt): Xform {
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 export function transformEntity(e: Entity, x: Xform): Entity {
+  const r = transformBody(e, x);
+  return e.axis ? { ...r, axis: { a: x.p(e.axis.a), b: x.p(e.axis.b) } } : r;
+}
+
+function transformBody(e: Entity, x: Xform): Entity {
   const P = x.p;
   switch (e.type) {
     case 'line':

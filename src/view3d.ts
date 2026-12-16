@@ -1,33 +1,27 @@
 // 3D 보기: 이 모듈은 3D 화면을 처음 열 때만 불러온다 (three.js 는 무겁기 때문)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
-import type { CadDoc, Entity } from './model';
-import { isClosedShape, isVisible } from './model';
-import { docBBox, entityPrims, rectPts, shapePts } from './geom';
+import type { ManifoldToplevel } from 'manifold-3d';
+import wasmUrl from 'manifold-3d/manifold.wasm?url';
+import type { CadDoc } from './model';
+import { is3D, isVisible } from './model';
+import { docBBox, entityPrims } from './geom';
+import { buildSolid, loadManifold, type SolidResult } from './solid';
 
 export interface View3D {
   update(doc: CadDoc): void;
   resize(): void;
-  exportSTL(): Blob;
+  /** 지금 문서의 3D 솔리드 (합치기/빼기 적용). 없으면 null */
+  solid(): SolidResult | null;
   dispose(): void;
 }
 
-function shapeOf(e: Entity): THREE.Shape | null {
-  if (!isClosedShape(e)) return null;
-  const s = new THREE.Shape();
-  if (e.type === 'circle') {
-    s.absarc(e.c.x, e.c.y, e.r, 0, Math.PI * 2, false);
-    return s;
-  }
-  const pts = e.type === 'rect' ? rectPts(e.a, e.b) : shapePts(e);
-  s.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) s.lineTo(pts[i].x, pts[i].y);
-  s.closePath();
-  return s;
+/** 솔리드 계산기(WASM)를 불러온 뒤 3D 화면을 만든다 */
+export async function open3D(container: HTMLElement, initial: CadDoc): Promise<View3D> {
+  return mount3D(container, initial, await loadManifold(() => wasmUrl));
 }
 
-export function mount3D(container: HTMLElement, initial: CadDoc): View3D {
+function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): View3D {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(window.devicePixelRatio);
   container.appendChild(renderer.domElement);
@@ -52,6 +46,7 @@ export function mount3D(container: HTMLElement, initial: CadDoc): View3D {
   const helpers = new THREE.Group();
   scene.add(model, helpers);
   let framed = false;
+  let last: SolidResult | null = null;
   let raf = 0;
 
   function clear(g: THREE.Group) {
@@ -73,18 +68,20 @@ export function mount3D(container: HTMLElement, initial: CadDoc): View3D {
     const solidMat = new THREE.MeshStandardMaterial({ color: 0x8fb8e8, metalness: 0.1, roughness: 0.55 });
     const edgeMat = new THREE.LineBasicMaterial({ color: 0x1a3550 });
     const flatMat = new THREE.LineBasicMaterial({ color: 0xd0d6de });
+    // 돌출/회전 도형을 합치고 빼서 실제로 프린트될 모양 하나로
+    last = buildSolid(M, doc);
+    if (last) {
+      const idx = new THREE.BufferGeometry();
+      idx.setAttribute('position', new THREE.BufferAttribute(last.mesh.positions, 3));
+      idx.setIndex(new THREE.BufferAttribute(last.mesh.indices, 1));
+      const geo = idx.toNonIndexed();
+      idx.dispose();
+      geo.computeVertexNormals();
+      model.add(new THREE.Mesh(geo, solidMat));
+      helpers.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edgeMat));
+    }
     for (const e of doc.entities) {
-      if (!isVisible(doc, e)) continue;
-      const h = e.height ?? 0;
-      const shape = shapeOf(e);
-      if (shape && h > 0) {
-        const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 48 });
-        geo.translate(0, 0, e.elevation ?? 0);
-        const mesh = new THREE.Mesh(geo, solidMat);
-        model.add(mesh);
-        helpers.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edgeMat));
-        continue;
-      }
+      if (!isVisible(doc, e) || is3D(e)) continue;
       if (e.type === 'dim' || e.type === 'rdim' || e.type === 'text') continue;
       // 높이가 없는 도형은 바닥에 선으로 표시
       const z = e.elevation ?? 0;
@@ -154,10 +151,7 @@ export function mount3D(container: HTMLElement, initial: CadDoc): View3D {
   return {
     update,
     resize,
-    exportSTL() {
-      const data = new STLExporter().parse(model, { binary: true }) as DataView;
-      return new Blob([data.buffer as ArrayBuffer], { type: 'model/stl' });
-    },
+    solid: () => last,
     dispose() {
       cancelAnimationFrame(raf);
       ro.disconnect();

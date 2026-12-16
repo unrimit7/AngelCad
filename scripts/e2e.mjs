@@ -91,6 +91,40 @@ try {
     const d = await dl;
     console.log('내보내기', act, d.suggestedFilename());
   }
+  // 3D 프린트: 사각형 안에 원을 그려 빼기(관통 구멍)로 바꾸고 3MF 로 내보내기
+  await page.click('[data-view="2d"]');
+  await cv.click();
+  await page.keyboard.press('Escape');
+  await type('c');
+  await type('40,20');
+  await type('8');
+  await page.keyboard.press('Escape');
+  await click(48, 20);
+  await page.fill('#props input[data-k="height"]', '25');
+  await page.locator('#props input[data-k="height"]').dispatchEvent('change');
+  await page.selectOption('#props select[data-k="solidOp"]', 'cut');
+  const hole = await page.evaluate(() => window.__mycad.doc.entities.at(-1));
+  if (hole.type !== 'circle' || hole.solidOp !== 'cut' || hole.height !== 25) fail('빼기 원 ' + JSON.stringify(hole));
+  await page.click('[data-view="split"]');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: 'scripts/shot-hole.png' });
+  {
+    const dl = page.waitForEvent('download', { timeout: 5000 });
+    await page.click('.dropdown > button');
+    await page.click('[data-act="export-3mf"]');
+    const d = await dl;
+    await d.saveAs('scripts/out.3mf');
+    const t = await page.locator('#toast').textContent();
+    if (!t.includes('닫힌 솔리드 확인') || !t.includes('80 × 40 × 25')) fail('3MF 확인 ' + t);
+    console.log('내보내기 3mf', t);
+  }
+  await page.keyboard.press('Escape');
+  await page.click('[data-view="2d"]');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Escape');
+  await click(48, 20);
+  await page.click('#props [data-act="delete"]');
+  if ((await count()) !== 5) fail('구멍 지우기 ' + (await count()));
   // Space = Enter: 좌표 확정, 명령 끝내기, 마지막 명령 반복
   await page.click('[data-view="2d"]').catch(() => {});
   await cv.click();
