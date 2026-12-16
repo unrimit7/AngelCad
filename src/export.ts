@@ -18,7 +18,7 @@ export function toSVG(doc: CadDoc): string {
     if (!isVisible(doc, e)) continue;
     const st = effStyle(doc, e);
     const col = paperColor(st.color);
-    const dash = LINETYPES[st.linetype].dash.map((v) => n(v * doc.ltScale)).join(' ');
+    const dash = st.dash.map((v) => n(v)).join(' ');
     parts.push(`<g stroke="${col}" color="${col}"${dash ? ` stroke-dasharray="${dash}"` : ''}>`);
     for (const p of entityPrims(e, doc.dimStyle)) parts.push(primSVG(p, X, Y));
     parts.push('</g>');

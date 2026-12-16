@@ -32,6 +32,32 @@ describe('DXF 불러오기', () => {
     expect(doc.layers.find((x) => x.name === 'OFF')).toMatchObject({ color: '#00ff00', visible: false });
   });
 
+  it('선 종류: 파일의 대시 모양 × LTSCALE × 도형별 축척(48), BYBLOCK 은 삽입을 따름', () => {
+    const { doc } = parseDXF(dxf(
+      ...sec('HEADER', 9, '$LTSCALE', 40, 10),
+      ...sec('TABLES',
+        0, 'TABLE', 2, 'LTYPE',
+        0, 'LTYPE', 2, 'HIDDEN', 73, 2, 40, 0.375, 49, 0.25, 49, -0.125,
+        0, 'LTYPE', 2, 'DOT', 73, 2, 40, 0.25, 49, 0, 49, -0.25,
+        0, 'ENDTAB',
+        0, 'TABLE', 2, 'LAYER', 0, 'LAYER', 2, 'H', 70, 0, 62, 7, 6, 'HIDDEN', 0, 'ENDTAB'),
+      ...sec('BLOCKS', 0, 'BLOCK', 2, 'B', 10, 0, 20, 0, 0, 'LINE', 8, '0', 6, 'BYBLOCK', 10, 0, 20, 0, 11, 1, 21, 0, 0, 'ENDBLK'),
+      ...sec('ENTITIES',
+        0, 'LINE', 8, '0', 6, 'HIDDEN', 48, 0.5, 10, 0, 20, 0, 11, 10, 21, 0,
+        0, 'LINE', 8, 'H', 48, 2, 10, 0, 20, 0, 11, 10, 21, 0,
+        0, 'LINE', 8, '0', 6, 'DOT', 10, 0, 20, 0, 11, 10, 21, 0,
+        0, 'INSERT', 8, '0', 6, 'HIDDEN', 2, 'B', 10, 0, 20, 0),
+      0, 'EOF'));
+    const [a, b, c, d] = doc.entities;
+    expect(doc.ltScale).toBe(1);
+    expect(doc.layers.find((l) => l.name === 'H')?.dash).toEqual([2.5, 1.25]);
+    expect(a).toMatchObject({ linetype: 'hidden', dash: [1.25, 0.625] });
+    expect(b.dash).toEqual([5, 2.5]);
+    expect(c.dash![0]).toBeCloseTo(0.075, 9);
+    expect(c.dash![1]).toBeCloseTo(2.5, 9);
+    expect(d).toMatchObject({ linetype: 'hidden', dash: [2.5, 1.25] });
+  });
+
   it('LWPOLYLINE 볼록값과 닫힘', () => {
     const { doc } = parseDXF(dxf(...sec('ENTITIES', 0, 'LWPOLYLINE', 8, '0', 90, 3, 70, 1, 10, 0, 20, 0, 42, 1, 10, 10, 20, 0, 10, 10, 20, 10), 0, 'EOF'));
     const pl = doc.entities[0] as PolylineEnt;

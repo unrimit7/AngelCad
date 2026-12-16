@@ -147,18 +147,40 @@ export function parseDXF(text: string): DxfResult {
   const hdr = header.flatMap((r) => r.g);
   const ui = hdr.findIndex(([c, v]) => c === 9 && v === '$INSUNITS');
   if (ui >= 0) unit = ({ 1: 25.4, 2: 304.8, 5: 10, 6: 1000, 8: 0.0000254, 9: 0.0254, 10: 914.4 } as Record<number, number>)[parseInt(hdr[ui + 1]?.[1] ?? '4', 10)] ?? 1;
+  // 선 종류 축척은 대시 모양에 미리 곱해 두고 도면 축척은 1 로 (AngelCAD 기본 선 종류가 mm 기준이라)
+  let ltFile = 1;
   const lti = hdr.findIndex(([c, v]) => c === 9 && v === '$LTSCALE');
   if (lti >= 0) {
     const v = parseFloat(hdr[lti + 1]?.[1] ?? '1');
-    if (v > 0) doc.ltScale = v * unit;
+    if (v > 0) ltFile = v;
   }
+
+  // 선 종류 표: 이름 → 대시 모양 (mm, 선/빈칸 번갈아)
+  const patterns = new Map<string, number[]>();
+  for (const r of sections.get('TABLES') ?? []) {
+    if (r.type !== 'LTYPE') continue;
+    const vals = all(r, 49).filter((v) => !isNaN(v));
+    if (!vals.length) continue;
+    const total = vals.reduce((a, b) => a + Math.abs(b), 0);
+    if (total <= 0) continue;
+    // 0 은 점: 아주 짧은 선으로. 빈칸부터 시작하면 길이 0 인 선을 앞에 둠
+    const seq = vals.map((v) => (v === 0 ? total * 0.03 : Math.abs(v)) * ltFile * unit);
+    patterns.set((get(r, 2) ?? '').toUpperCase(), vals[0] < 0 ? [0, ...seq] : seq);
+  }
+  const linetypeOfP = (name: string | undefined): Linetype | undefined => {
+    const lt = linetypeOf(name);
+    // 이름을 모르는 선 종류라도 대시 모양이 있으면 점선 계열로
+    return lt === 'continuous' && patterns.get((name ?? '').toUpperCase())?.length ? 'hidden' : lt;
+  };
 
   // 레이어
   for (const r of sections.get('TABLES') ?? []) {
     if (r.type !== 'LAYER') continue;
     const name = dxfString(get(r, 2) ?? '0');
     const c = num(r, 62, 7);
-    const layer: Layer = { name, color: aciToHex(Math.abs(c) || 7), linetype: linetypeOf(get(r, 6)) ?? 'continuous', visible: c >= 0 && !(num(r, 70) & 1) };
+    const layer: Layer = { name, color: aciToHex(Math.abs(c) || 7), linetype: linetypeOfP(get(r, 6)) ?? 'continuous', visible: c >= 0 && !(num(r, 70) & 1) };
+    const pat = patterns.get((get(r, 6) ?? '').toUpperCase());
+    if (pat) layer.dash = pat;
     const tc = get(r, 420);
     if (tc) layer.color = '#' + (parseInt(tc, 10) & 0xffffff).toString(16).padStart(6, '0');
     const i = doc.layers.findIndex((l) => l.name === name);
@@ -184,22 +206,34 @@ export function parseDXF(text: string): DxfResult {
   const U = (q: Pt): Pt => ({ x: q.x * unit, y: q.y * unit });
   const out: Entity[] = [];
 
-  const convert = (list: Rec[], xf: Xf, inherit: { layer?: string; color?: string } = {}, depth = 0) => {
+  type Inherit = { layer?: string; color?: string; linetype?: Linetype; dash?: number[] };
+  const convert = (list: Rec[], xf: Xf, inherit: Inherit = {}, depth = 0) => {
     for (let i = 0; i < list.length; i++) {
       const r = list[i];
       let layer = dxfString(get(r, 8) ?? '0');
       // 블록 안 0 레이어 도형은 삽입한 레이어를 따름
       if (layer === '0' && inherit.layer) layer = inherit.layer;
       ensureLayer(layer);
-      const style: { layer?: string; color?: string; linetype?: Linetype } = {};
+      const style: { layer?: string; color?: string; linetype?: Linetype; dash?: number[] } = {};
       if (layer !== '0') style.layer = layer;
       const aci = num(r, 62, 256);
       const tc = get(r, 420);
       if (tc) style.color = '#' + (parseInt(tc, 10) & 0xffffff).toString(16).padStart(6, '0');
       else if (aci === 0 && inherit.color) style.color = inherit.color;
       else if (aci >= 1 && aci <= 255) style.color = aciToHex(aci);
-      const lt = linetypeOf(get(r, 6));
-      if (lt) style.linetype = lt;
+      // 선 종류: 도형에 지정(6)이 있으면 그것, BYBLOCK 이면 블록 삽입의 것, 없으면 레이어. 도형별 축척(48)도 반영
+      const ltName = (get(r, 6) ?? 'BYLAYER').toUpperCase();
+      const s48 = num(r, 48, 1) || 1;
+      let pat: number[] | undefined;
+      if (ltName === 'BYBLOCK') {
+        if (inherit.linetype) style.linetype = inherit.linetype;
+        pat = inherit.dash;
+      } else if (ltName !== 'BYLAYER') {
+        const lt = linetypeOfP(ltName);
+        if (lt) style.linetype = lt;
+        pat = lt === 'continuous' ? undefined : patterns.get(ltName);
+      } else if (s48 !== 1) pat = doc.layers.find((l) => l.name === layer)?.dash;
+      if (pat?.length) style.dash = s48 === 1 ? pat : pat.map((v) => v * s48);
       const P = (cx: number, cy: number) => xf.p(U({ x: num(r, cx), y: num(r, cy) }));
       const ang = (deg: number) => {
         const a = (deg * Math.PI) / 180;
@@ -317,7 +351,7 @@ export function parseDXF(text: string): DxfResult {
             for (let ri = 0; ri < rows; ri++) {
               const at = { x: ins.x + ci * cs, y: ins.y + ri * rs };
               const inner = compose(xf, U(b.base), at, sx, sy, num(r, 50));
-              convert(b.ents, inner, { layer, color: style.color }, depth + 1);
+              convert(b.ents, inner, { layer, color: style.color, linetype: style.linetype, dash: style.dash }, depth + 1);
             }
           }
           // ATTRIB (속성 글자) 은 이어서 나오는 TEXT 처럼 처리

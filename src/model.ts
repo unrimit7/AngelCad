@@ -17,6 +17,8 @@ interface Base {
   color?: string;
   /** 선 종류. 없으면 레이어 선 종류 */
   linetype?: Linetype;
+  /** 불러온 도면의 실제 대시 모양 (mm, 선/빈칸 번갈아). 있으면 선 종류의 기본 모양 대신 씀 */
+  dash?: number[];
 }
 
 export type Linetype = 'continuous' | 'center' | 'hidden';
@@ -33,6 +35,8 @@ export interface Layer {
   color: string;
   linetype: Linetype;
   visible: boolean;
+  /** 불러온 도면의 실제 대시 모양 (mm). 있으면 선 종류의 기본 모양 대신 씀 */
+  dash?: number[];
 }
 
 /** 기본 색 (흰색: 화면에서는 기본 색, 흰 종이에서는 검정) */
@@ -219,19 +223,23 @@ export function isVisible(doc: CadDoc, e: Entity): boolean {
   return layerOf(doc, e).visible;
 }
 
-/** 레이어를 따르는 값까지 풀어 쓴 실제 색과 선 종류. 치수는 항상 실선 */
-export function effStyle(doc: CadDoc, e: Entity): { color: string; linetype: Linetype } {
+/** 레이어를 따르는 값까지 풀어 쓴 실제 색, 선 종류, 대시(mm, 선 종류 축척 적용). 치수는 항상 실선 */
+export function effStyle(doc: CadDoc, e: Entity): { color: string; linetype: Linetype; dash: number[] } {
   const l = layerOf(doc, e);
-  const isDim = e.type === 'dim' || e.type === 'rdim' || e.type === 'text';
-  return { color: e.color ?? l.color, linetype: isDim ? 'continuous' : (e.linetype ?? l.linetype) };
+  const color = e.color ?? l.color;
+  if (e.type === 'dim' || e.type === 'rdim' || e.type === 'text') return { color, linetype: 'continuous', dash: [] };
+  const linetype = e.linetype ?? l.linetype;
+  const base = e.dash ?? (e.linetype ? LINETYPES[e.linetype].dash : (l.dash ?? LINETYPES[l.linetype].dash));
+  return { color, linetype, dash: base.map((v) => v * doc.ltScale) };
 }
 
 /** 레이어, 색, 선 종류만 뽑기 (수정 명령으로 새로 생긴 도형이 원본을 따르게) */
-export function styleOf(e: Entity): Pick<Base, 'layer' | 'color' | 'linetype'> {
-  const o: Pick<Base, 'layer' | 'color' | 'linetype'> = {};
+export function styleOf(e: Entity): Pick<Base, 'layer' | 'color' | 'linetype' | 'dash'> {
+  const o: Pick<Base, 'layer' | 'color' | 'linetype' | 'dash'> = {};
   if (e.layer) o.layer = e.layer;
   if (e.color) o.color = e.color;
   if (e.linetype) o.linetype = e.linetype;
+  if (e.dash) o.dash = [...e.dash];
   return o;
 }
 

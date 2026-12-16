@@ -692,8 +692,8 @@ function updateCursor(screen: Pt) {
 const COLORS = { bg: '#1e2229', ent: '#e6eaef', dim: '#6cc8ff', sel: '#ffb020', prev: '#7dffa8', grid: '#2a3038', grid2: '#353d48', axisX: '#7a3b3b', axisY: '#3b7a4a', solid: '#9fd0ff' };
 
 /** 선 종류의 대시를 화면 px 로. 너무 촘촘하면 실선 */
-function screenDash(lt: Linetype, k: number): number[] {
-  const d = LINETYPES[lt].dash.map((v) => v * doc.ltScale * k);
+function screenDash(dash: number[], k: number): number[] {
+  const d = dash.map((v) => v * k);
   return d.length && d.reduce((a, b) => a + b, 0) >= 6 ? d : [];
 }
 
@@ -832,7 +832,7 @@ function draw() {
 
   for (const e of visEnts()) {
     const sel = selection.has(e.id);
-    drawPrims(entityPrims(e, doc.dimStyle), sel ? COLORS.sel : screenColor(e), sel, screenDash(effStyle(doc, e).linetype, view.scale));
+    drawPrims(entityPrims(e, doc.dimStyle), sel ? COLORS.sel : screenColor(e), sel, screenDash(effStyle(doc, e).dash, view.scale));
   }
 
   // 이동/복사 미리보기
@@ -1160,9 +1160,14 @@ function applyProp(key: string, input: HTMLInputElement) {
         if (key === 'layer') {
           if (val === '0') delete e.layer;
           else e.layer = val;
-        } else if (!val) delete e[key];
-        else if (key === 'color') e.color = val.toLowerCase();
-        else if (e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'text') e.linetype = val as Linetype;
+        } else if (!val) {
+          delete e[key];
+          if (key === 'linetype') delete e.dash;
+        } else if (key === 'color') e.color = val.toLowerCase();
+        else if (e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'text') {
+          e.linetype = val as Linetype;
+          delete e.dash; // 불러온 도면의 대시 모양 대신 고른 선 종류로
+        }
       }
       return;
     }
@@ -1310,7 +1315,7 @@ function exportPNG() {
   for (const e of visEnts()) {
     const st = effStyle(doc, e);
     g.strokeStyle = g.fillStyle = paperColor(st.color);
-    g.setLineDash(LINETYPES[st.linetype].dash.map((v) => v * doc.ltScale * k));
+    g.setLineDash(st.dash.map((v) => v * k));
     for (const p of entityPrims(e, doc.dimStyle)) {
       g.beginPath();
       if (p.kind === 'seg') {
@@ -1862,7 +1867,10 @@ $('#layerTable').addEventListener('change', (ev) => {
     });
   } else if (f === 'current') commit(() => (doc.currentLayer = l.name));
   else if (f === 'color') commit(() => (doc.layers[i].color = t.value.toLowerCase()));
-  else if (f === 'linetype') commit(() => (doc.layers[i].linetype = t.value as Linetype));
+  else if (f === 'linetype') commit(() => {
+    doc.layers[i].linetype = t.value as Linetype;
+    delete doc.layers[i].dash;
+  });
   else if (f === 'visible') commit(() => (doc.layers[i].visible = t.checked));
 });
 

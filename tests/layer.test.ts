@@ -19,15 +19,15 @@ describe('레이어', () => {
     expect(d.layers.map((l) => l.name)).toEqual(['0']);
     expect(d.currentLayer).toBe('0');
     expect(d.ltScale).toBe(1);
-    expect(effStyle(d, d.entities[0])).toEqual({ color: '#ffffff', linetype: 'continuous' });
+    expect(effStyle(d, d.entities[0])).toMatchObject({ color: '#ffffff', linetype: 'continuous' });
   });
 
   it('레이어 색과 선 종류를 따르고, 도형 값이 있으면 그것을 씀', () => {
     const a: Entity = { id: 'a', type: 'line', a: { x: 0, y: 0 }, b: { x: 1, y: 0 }, layer: '중심' };
     const b: Entity = { ...a, id: 'b', color: '#0000ff', linetype: 'hidden' };
     const d = docWith(a, b);
-    expect(effStyle(d, a)).toEqual({ color: '#ff0000', linetype: 'center' });
-    expect(effStyle(d, b)).toEqual({ color: '#0000ff', linetype: 'hidden' });
+    expect(effStyle(d, a)).toMatchObject({ color: '#ff0000', linetype: 'center' });
+    expect(effStyle(d, b)).toMatchObject({ color: '#0000ff', linetype: 'hidden' });
   });
 
   it('숨긴 레이어는 경계 상자와 SVG 에서 빠짐', () => {
