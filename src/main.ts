@@ -1010,7 +1010,7 @@ function renderProps() {
         · Ctrl+Shift: 수평/수직으로 가다가 마우스 근처 객체와 만나는 점에 맞춤<br/>
         · 그립: 도형을 선택하면 파란 점이 보여요. 끌거나 클릭해서 끝점 늘이기, 가운데·중심으로 옮기기, 원 사분점으로 반지름 바꾸기 (좌표 입력 가능)<br/>
         · 치수는 도형 점에 붙어서, 도형을 옮기거나 늘이면 따라가요<br/>
-        · 열기에서 DXF 파일도 불러올 수 있어요. 파일을 화면에 끌어다 놓아도 열려요<br/><br/>
+        · 열기에서 DXF, DWG 파일도 불러올 수 있어요. 파일을 화면에 끌어다 놓아도 열려요<br/><br/>
         <b>3D</b><br/>
         · 사각형/원/닫힌 연속선을 선택하고 <b>높이</b>를 입력하면 돌출돼요. 위의 <b>2D+3D</b>나 <b>3D</b>로 확인하세요.<br/><br/>
         <b>단축키</b><br/>
@@ -1217,9 +1217,16 @@ function openText(text: string, handle: FileSystemFileHandle | null = null) {
 
 /** 파일 열기: .dxf 는 불러와서 새 도면으로 (저장은 .mycad 로), 나머지는 AngelCAD 도면 */
 async function openFile(f: File, handle: FileSystemFileHandle | null = null) {
-  if (!/\.dxf$/i.test(f.name)) return openText(await f.text(), handle);
+  if (!/\.(dxf|dwg)$/i.test(f.name)) return openText(await f.text(), handle);
   try {
-    const { doc: d, skipped } = parseDXF(decodeDXF(await f.arrayBuffer()));
+    let buf = await f.arrayBuffer();
+    const kind = /^AC10\d\d/.test(new TextDecoder('latin1').decode(buf.slice(0, 6))) ? 'DWG' : 'DXF';
+    if (kind === 'DWG') {
+      // DWG 해석기(약 8MB)는 DWG 를 열 때만 내려받음
+      toast('DWG 를 읽는 중이에요… (처음 한 번은 해석기를 내려받아요)');
+      buf = await (await import('./dwg')).dwgToDxf(buf);
+    }
+    const { doc: d, skipped } = parseDXF(decodeDXF(buf));
     commit(() => {
       doc = d;
     });
@@ -1227,9 +1234,9 @@ async function openFile(f: File, handle: FileSystemFileHandle | null = null) {
     selection.clear();
     fitView();
     const sk = Object.entries(skipped).map(([k, n]) => `${k} ${n}`).join(', ');
-    toast(`DXF 를 불러왔어요 (도형 ${d.entities.length}개${sk ? `, 못 불러온 것: ${sk}` : ''})`);
+    toast(`${kind} 를 불러왔어요 (도형 ${d.entities.length}개${sk ? `, 못 불러온 것: ${sk}` : ''})`);
   } catch (e) {
-    toast(`DXF 를 열 수 없어요: ${(e as Error).message}`);
+    toast(`파일을 열 수 없어요: ${(e as Error).message}`);
   }
 }
 
@@ -1597,7 +1604,7 @@ document.addEventListener('click', (ev) => {
       if (w.showOpenFilePicker) {
         w.showOpenFilePicker({
           types: [
-            { description: 'AngelCAD 도면, DXF', accept: { 'application/json': ['.mycad', '.json'], 'application/dxf': ['.dxf'] } },
+            { description: 'AngelCAD 도면, DXF, DWG', accept: { 'application/json': ['.mycad', '.json'], 'application/dxf': ['.dxf'], 'application/acad': ['.dwg'] } },
           ],
         })
           .then(async ([h]) => openFile(await h.getFile(), h))
@@ -1639,7 +1646,7 @@ window.addEventListener('drop', (ev) => {
   const f = ev.dataTransfer?.files[0];
   if (!f) return;
   ev.preventDefault();
-  if (!/\.(mycad|json|dxf)$/i.test(f.name)) return toast('AngelCAD 도면(.mycad)이나 DXF 파일만 열 수 있어요');
+  if (!/\.(mycad|json|dxf|dwg)$/i.test(f.name)) return toast('AngelCAD 도면(.mycad), DXF, DWG 파일만 열 수 있어요');
   void openFile(f);
 });
 

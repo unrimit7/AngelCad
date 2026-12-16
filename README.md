@@ -22,3 +22,8 @@ node scripts/e2e.mjs   # 빌드 후 실제 브라우저로 기본 흐름 확인 
 - 명령: AutoCAD 단축 명령(L, PL, REC, C, A, RO, MI, O, TR, EX, F, X, J …)을 치고 Space/Enter
 - 3D: 닫힌 도형에 높이/바닥 Z 를 주면 돌출, 2D / 2D+3D / 3D 보기, 마우스 회전
 - 파일: .mycad(JSON) 저장/열기, 자동 저장(localStorage), PNG/SVG/DXF(R12)/STL 내보내기
+- 불러오기: DXF(ASCII/바이너리), DWG(LibreDWG 로 DXF 변환, DWG 를 열 때만 약 8MB 해석기를 내려받음), 끌어다 놓기
+
+## 라이선스
+
+GPL-3.0-or-later (LICENSE). DWG 불러오기에 쓰는 [libredwg-web](https://github.com/mlightcad/libredwg-web)(LibreDWG 기반)이 GPL-3.0 이라서 AngelCAD 도 GPL 로 공개한다.

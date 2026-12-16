@@ -78,3 +78,9 @@
 - `decodeDXF`: UTF-8 이 아니면 CP949(euc-kr)로 읽음
 - 블록 안 0 레이어 도형은 삽입 레이어, 색 0(BYBLOCK)은 삽입 색을 따름. 원 반지름은 비균일 배율이면 근사
 - TEXT 정렬, MTEXT 붙는 점은 왼쪽 아래 기준으로 근사 (글자 폭 0.6×높이 가정, geom.ts 와 같음)
+
+## DWG 불러오기 (2026-12-16, src/dwg.ts)
+- `@mlightcad/libredwg-web`(GPL-3.0) 의 `dwg_write_dxf` 로 DWG → DXF 바이트로 바꾼 뒤 기존 `parseDXF` 로 읽음. 그래서 앱 전체를 GPL-3.0-or-later 로 바꿈 (LICENSE, 2026-12-16 사용자 동의: 어차피 공개 프로그램)
+- main.ts `openFile`: 파일 앞 6바이트가 `AC10xx` 면 확장자와 상관없이 DWG 로 봄 (캐디안 뷰어는 DXF 로 저장해도 DWG 를 씀). `import('./dwg')` 로 DWG 를 열 때만 JS 청크(약 200KB)와 wasm(약 7.9MB, gzip 2MB)을 받음. wasm 은 PWA 미리 저장(precache)에 안 들어감
+- 사용자 캐디안 도면(3.3MB, AC1032)으로 확인: 도형 7838개, 한글 정상, 해치 73개는 아직 못 읽음
+- 바이너리 DXF 는 `binaryToText` 로 ASCII 로 바꿔 읽음

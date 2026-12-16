@@ -1,6 +1,7 @@
 {
   "name": "angelcad",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -10,6 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@mlightcad/libredwg-web": "^0.9.12",
     "three": "^0.187.0"
   },
   "devDependencies": {
