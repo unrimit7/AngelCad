@@ -1,7 +1,7 @@
 import './style.css';
 import {
-  baselineShift, cloneEntity, textEm, textWidth, DEFAULT_COLOR, effStyle, is3D, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc,
-  type CadDoc, type Entity, type Linetype, type Pt, type SheetSpec,
+  baselineShift, cloneEntity, textEm, textWidth, DEFAULT_COLOR, effStyle, is3D, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc, TOL_MODES,
+  type CadDoc, type DimTol, type Entity, type Linetype, type Pt, type SheetSpec,
 } from './model';
 import {
   boxSelect, dist, docBBox, entityPrims, findSnap, nearestSnap, orthoSnap, fmt, hitTest, mid, ortho, parseCoord,
@@ -1169,6 +1169,19 @@ function renderProps() {
   const first = sel[0];
   const field = (label: string, html: string) => fields.push(`<div class="field"><label>${label}</label>${html}</div>`);
   const opt = (v: string, label: string, on: boolean) => `<option value="${escHtml(v)}"${on ? ' selected' : ''}>${escHtml(label)}</option>`;
+  // 치수 공차 (고른 치수 모두에 적용)
+  if (first.type === 'dim' || first.type === 'rdim') {
+    const own = first.tol, eff = own ?? doc.dimStyle.tol;
+    const mode = eff?.mode ?? 'none';
+    fields.push(`<div class="sec"><h4>공차</h4></div>`);
+    field('종류', `<select data-k="tolMode">${opt('', `기본 따름 (${TOL_MODES[doc.dimStyle.tol?.mode ?? 'none']})`, !own)}${(Object.keys(TOL_MODES) as DimTol['mode'][]).map((m) => opt(m, TOL_MODES[m], own?.mode === m)).join('')}</select>`);
+    if (mode === 'sym') num('tolUpper', '공차 ±', Math.abs(eff?.upper ?? 0));
+    if (mode === 'dev' || mode === 'limits') {
+      num('tolUpper', '위 편차', eff?.upper ?? 0);
+      num('tolLower', '아래 편차', eff?.lower ?? 0);
+    }
+    if (mode !== 'limits') field('끼워맞춤', `<input data-k="tolFit" placeholder="예: H7, g6" value="${escHtml(eff?.fit ?? '')}"/>`);
+  }
   fields.push(`<div class="sec"><h4>속성</h4></div>`);
   field('레이어', `<select data-k="layer">${doc.layers.map((l) => opt(l.name, l.name, l.name === (first.layer ?? '0'))).join('')}</select>`);
   const col = first.color?.toLowerCase();
@@ -1227,6 +1240,24 @@ function applyProp(key: string, input: HTMLInputElement) {
           e.linetype = val as Linetype;
           delete e.dash; // 불러온 도면의 대시 모양 대신 고른 선 종류로
         }
+      }
+      return;
+    }
+    if (key === 'tolMode' || key === 'tolUpper' || key === 'tolLower' || key === 'tolFit') {
+      for (const e of sel) {
+        if (e.type !== 'dim' && e.type !== 'rdim') continue;
+        if (key === 'tolMode' && !input.value) {
+          delete e.tol;
+          continue;
+        }
+        // 기본 공차를 따르던 치수는 그 값을 복사해서 고침
+        const t: DimTol = e.tol ?? { ...(doc.dimStyle.tol ?? { mode: 'none' }) };
+        if (key === 'tolMode') t.mode = input.value as DimTol['mode'];
+        else if (key === 'tolFit') {
+          if (input.value.trim()) t.fit = input.value.trim();
+          else delete t.fit;
+        } else if (!isNaN(v)) t[key === 'tolUpper' ? 'upper' : 'lower'] = t.mode === 'sym' ? Math.abs(v) : v;
+        e.tol = t;
       }
       return;
     }
@@ -2256,7 +2287,14 @@ $<HTMLSelectElement>('#layerSel').addEventListener('change', (ev) => {
 function openSettings() {
   const dlg = $<HTMLDialogElement>('#settingsDlg');
   const f = dlg.querySelector('form')!;
-  for (const k of ['textSize', 'arrowSize', 'precision'] as const) (f.elements.namedItem(k) as HTMLInputElement).value = String(doc.dimStyle[k]);
+  const inp = (k: string) => f.elements.namedItem(k) as HTMLInputElement;
+  for (const k of ['textSize', 'arrowSize', 'precision', 'tolPrecision'] as const) inp(k).value = String(doc.dimStyle[k]);
+  const t = doc.dimStyle.tol;
+  const modeSel = f.elements.namedItem('tolMode') as HTMLSelectElement;
+  modeSel.innerHTML = (Object.keys(TOL_MODES) as DimTol['mode'][]).map((m) => `<option value="${m}"${(t?.mode ?? 'none') === m ? ' selected' : ''}>${TOL_MODES[m]}</option>`).join('');
+  inp('tolUpper').value = String(t?.upper ?? 0);
+  inp('tolLower').value = String(t?.lower ?? 0);
+  inp('tolFit').value = t?.fit ?? '';
   dlg.returnValue = '';
   dlg.showModal();
   dlg.onclose = () => {
@@ -2267,6 +2305,12 @@ function openSettings() {
       if (ts > 0) doc.dimStyle.textSize = ts;
       if (as > 0) doc.dimStyle.arrowSize = as;
       if (pr >= 0 && pr <= 6) doc.dimStyle.precision = Math.round(pr);
+      const tp = get('tolPrecision');
+      if (tp >= 0 && tp <= 6) doc.dimStyle.tolPrecision = Math.round(tp);
+      const mode = modeSel.value as DimTol['mode'], fit = inp('tolFit').value.trim();
+      const up = get('tolUpper') || 0, lo = get('tolLower') || 0;
+      if (mode === 'none' && !fit) delete doc.dimStyle.tol;
+      else doc.dimStyle.tol = { mode, upper: mode === 'sym' ? Math.abs(up) : up, lower: lo, ...(fit ? { fit } : {}) };
     });
   };
 }

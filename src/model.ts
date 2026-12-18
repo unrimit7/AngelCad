@@ -182,6 +182,20 @@ export interface PtRef {
   ref: string;
 }
 
+/** 치수 공차 (AutoCAD 의 DIMTOL/DIMLIM 처럼).
+ *  sym: 20±0.1, dev: 20 뒤에 위/아래 편차를 겹쳐 씀, limits: 최대/최소 치수를 겹쳐 씀,
+ *  basic: 이론적으로 정확한 치수 (네모 상자, 기하공차와 함께 씀).
+ *  upper/lower 는 부호 있는 편차 (구멍 H7 Ø20 이면 +0.021 / 0, 축 g6 이면 -0.007 / -0.020).
+ *  fit 은 치수 값 뒤에 붙는 끼워맞춤 기호 (H7, g6 등) */
+export interface DimTol {
+  mode: 'none' | 'sym' | 'dev' | 'limits' | 'basic';
+  upper?: number;
+  lower?: number;
+  fit?: string;
+}
+
+export const TOL_MODES: Record<DimTol['mode'], string> = { none: '없음', sym: '± 대칭', dev: '위/아래 편차', limits: '한계 치수', basic: '이론적 정확 치수 (상자)' };
+
 /** 선형 치수: a, b 는 측정점, pos 는 치수선이 지나가는 점 */
 export interface DimEnt extends Base {
   type: 'dim';
@@ -193,6 +207,8 @@ export interface DimEnt extends Base {
   textSize?: number;
   /** 측정점이 붙은 도형 점 (도형이 바뀌면 치수가 따라감) */
   assoc?: { a?: PtRef; b?: PtRef };
+  /** 이 치수만의 공차. 없으면 치수 설정의 기본 공차 */
+  tol?: DimTol;
 }
 
 /** 반지름/지름 치수 */
@@ -206,6 +222,8 @@ export interface RadDimEnt extends Base {
   textSize?: number;
   /** 붙은 원/호 id (원이 바뀌면 치수가 따라감) */
   assoc?: string;
+  /** 이 치수만의 공차. 없으면 치수 설정의 기본 공차 */
+  tol?: DimTol;
 }
 
 export type Entity = LineEnt | PolylineEnt | RectEnt | CircleEnt | ArcEnt | TextEnt | DimEnt | RadDimEnt;
@@ -214,6 +232,10 @@ export interface DimStyle {
   textSize: number;
   arrowSize: number;
   precision: number;
+  /** 공차 소수점 자리수 */
+  tolPrecision: number;
+  /** 기본 공차 (공차를 따로 정하지 않은 치수에 씀) */
+  tol?: DimTol;
 }
 
 export interface CadDoc {
@@ -250,7 +272,7 @@ export function newDoc(): CadDoc {
     version: 1,
     units: 'mm',
     entities: [],
-    dimStyle: { textSize: 5, arrowSize: 3, precision: 1 },
+    dimStyle: { textSize: 5, arrowSize: 3, precision: 1, tolPrecision: 3 },
     layers: [{ name: '0', color: DEFAULT_COLOR, linetype: 'continuous', visible: true }],
     currentLayer: '0',
     ltScale: 1,

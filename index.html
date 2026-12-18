@@ -132,6 +132,12 @@
         <label>글자 크기 (mm) <input name="textSize" type="number" step="0.5" min="0.5" /></label>
         <label>화살표 크기 (mm) <input name="arrowSize" type="number" step="0.5" min="0.5" /></label>
         <label>소수점 자리수 <input name="precision" type="number" step="1" min="0" max="4" /></label>
+        <h4>기본 공차 (공차를 따로 정하지 않은 치수)</h4>
+        <label>종류 <select name="tolMode"></select></label>
+        <label>위 편차 (± 대칭은 공차) <input name="tolUpper" type="number" step="any" /></label>
+        <label>아래 편차 <input name="tolLower" type="number" step="any" /></label>
+        <label>끼워맞춤 기호 <input name="tolFit" placeholder="예: H7" /></label>
+        <label>공차 소수점 자리수 <input name="tolPrecision" type="number" step="1" min="0" max="6" /></label>
         <div class="row"><button value="cancel">취소</button><button value="ok" class="primary">적용</button></div>
       </form>
     </dialog>

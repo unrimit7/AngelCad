@@ -1,4 +1,4 @@
-import { baselineShift, isVisible, textWidth, type TextAlign, type TextVAlign, type CadDoc, type DimEnt, type DimStyle, type Entity, type Pt, type RadDimEnt } from './model';
+import { baselineShift, isVisible, textWidth, type TextAlign, type TextVAlign, type CadDoc, type DimEnt, type DimStyle, type DimTol, type Entity, type Pt, type RadDimEnt } from './model';
 
 import { add, dist, dot, len, mid, mul, norm, perp, polar, sub } from './vec';
 import { curveEnd, curveParam, curvePoint, curveStart, curvesOf, intersectParams, intersectPoints, isLoop, tessellate, type Curve } from './curve';
@@ -143,15 +143,68 @@ export function linearDimPrims(d: DimEnt, st: DimStyle): Prim[] {
     }
     const ang = readable(Math.atan2(u.y, u.x));
     const up = perp({ x: Math.cos(ang), y: Math.sin(ang) });
-    out.push({
-      kind: 'text',
-      p: add(mid(p1, p2), mul(up, st.textSize * 0.35)),
-      text: fmt(linearDimValue(d), st.precision),
-      size: st.textSize,
-      angle: ang,
-      align: 'center',
-    });
+    out.push(...dimLabelPrims(add(mid(p1, p2), mul(up, st.textSize * 0.35)), ang, linearDimValue(d), '', st, d.tol ?? st.tol));
   }
+  return out;
+}
+
+// ---------- 치수 공차 ----------
+
+/** 겹쳐 쓰는 공차 글자 크기 (치수 글자 대비, AutoCAD DIMTFAC) */
+export const TOL_FAC = 0.7;
+
+const decimals = (s: string) => (s.includes('.') ? s.length - s.indexOf('.') - 1 : 0);
+
+/** 위/아래 편차 글자. 두 값은 같은 소수 자리로 맞추고 0 은 부호 없이 (ISO 406) */
+export function devTexts(upper: number, lower: number, prec: number): [string, string] {
+  const d = Math.max(decimals(fmt(Math.abs(upper), prec)), decimals(fmt(Math.abs(lower), prec)));
+  const f = (v: number) => (Math.abs(v) < 0.5 * 10 ** -prec ? '0' : (v > 0 ? '+' : '-') + Math.abs(v).toFixed(d));
+  return [f(upper), f(lower)];
+}
+
+/** 한계 치수 글자 (최대, 최소). 두 값은 같은 소수 자리로 */
+export function limitTexts(value: number, upper: number, lower: number, st: DimStyle): [string, string] {
+  const prec = Math.max(st.precision, st.tolPrecision);
+  const hi = value + Math.max(upper, lower), lo = value + Math.min(upper, lower);
+  const d = Math.max(decimals(fmt(hi, prec)), decimals(fmt(lo, prec)));
+  return [hi.toFixed(d), lo.toFixed(d)];
+}
+
+/** 치수 글자 + 공차. c 는 글자 바닥선 가운데, ang 은 글자 각도 */
+export function dimLabelPrims(c: Pt, ang: number, value: number, prefix: string, st: DimStyle, tol?: DimTol): Prim[] {
+  const size = st.textSize, ts = size * TOL_FAC;
+  const mode = tol?.mode ?? 'none';
+  const up = tol?.upper ?? 0, lo = tol?.lower ?? 0;
+  let main = prefix + fmt(value, st.precision) + (tol?.fit?.trim() ?? '');
+  let stack: [string, string] | null = null;
+  if (mode === 'sym') main += '±' + fmt(Math.abs(up), st.tolPrecision);
+  else if (mode === 'dev') stack = devTexts(up, lo, st.tolPrecision);
+  else if (mode === 'limits') {
+    stack = limitTexts(value, up, lo, st);
+    main = prefix;
+  }
+  const u = { x: Math.cos(ang), y: Math.sin(ang) }, n = perp(u);
+  const at = (x: number, y: number) => add(c, add(mul(u, x), mul(n, y)));
+  if (!stack) {
+    const out: Prim[] = [{ kind: 'text', p: c, text: main, size, angle: ang, align: 'center' }];
+    if (mode === 'basic') {
+      const w = textWidth(main, size) / 2 + size * 0.3, pad = size * 0.3;
+      out.push({ kind: 'poly', pts: [at(-w, -pad), at(w, -pad), at(w, size + pad), at(-w, size + pad)], closed: true });
+    }
+    return out;
+  }
+  // 겹친 공차: 치수 값은 오른쪽 맞춤, 공차는 그 오른쪽에 왼쪽 맞춤 (글꼴 폭이 달라도 겹치지 않게)
+  const wMain = main ? textWidth(main, size) : 0;
+  const gap = main ? size * 0.15 : 0;
+  const wStack = Math.max(textWidth(stack[0], ts), textWidth(stack[1], ts));
+  const x0 = -(wMain + gap + wStack) / 2;
+  const lift = size * 0.3; // 아래 공차가 치수선에 닿지 않게
+  const yl = size / 2 - ts * 1.15 + lift, yu = yl + ts * 1.3;
+  const out: Prim[] = [];
+  if (main) out.push({ kind: 'text', p: at(x0 + wMain, lift), text: main, size, angle: ang, align: 'right' });
+  const xs = x0 + wMain + gap;
+  out.push({ kind: 'text', p: at(xs, yu), text: stack[0], size: ts, angle: ang, align: 'left' });
+  out.push({ kind: 'text', p: at(xs, yl), text: stack[1], size: ts, angle: ang, align: 'left' });
   return out;
 }
 
@@ -163,9 +216,9 @@ export function radDimPrims(d: RadDimEnt, st: DimStyle): Prim[] {
   if (d.kind === 'diameter') out.push(arrow(start, mul(u, -1), st.arrowSize));
   const ang = readable(d.angle);
   const up = perp({ x: Math.cos(ang), y: Math.sin(ang) });
-  const label = d.kind === 'radius' ? `R${fmt(d.r, st.precision)}` : `Ø${fmt(d.r * 2, st.precision)}`;
   const tp = d.kind === 'radius' ? mid(d.c, p) : add(d.c, mul(u, d.r * 0.5));
-  out.push({ kind: 'text', p: add(tp, mul(up, st.textSize * 0.35)), text: label, size: st.textSize, angle: ang, align: 'center' });
+  const [prefix, value] = d.kind === 'radius' ? ['R', d.r] : ['Ø', d.r * 2];
+  out.push(...dimLabelPrims(add(tp, mul(up, st.textSize * 0.35)), ang, value, prefix, st, d.tol ?? st.tol));
   return out;
 }
 
