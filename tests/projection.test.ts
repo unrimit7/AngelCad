@@ -1,8 +1,8 @@
 // 3D 솔리드에서 정투상도(외형선, 숨은선)를 만드는 것을 확인하는 테스트
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ManifoldToplevel } from 'manifold-3d';
-import { buildSolid, loadManifold } from '../src/solid';
-import { layoutViews, prepareMesh, projectView, type ProjCurve } from '../src/projection';
+import { buildSolid, loadManifold, sectionSolid } from '../src/solid';
+import { axesOf, centerLines, hatchLines, layoutViews, prepareMesh, projectView, type ProjCurve } from '../src/projection';
 import { newDoc, type Entity } from '../src/model';
 
 let M: ManifoldToplevel;
@@ -90,5 +90,70 @@ describe('정투상도 곡면', () => {
     expect(front.some((c) => c.kind === 'circle' && Math.abs(c.r! - 8) < 0.1)).toBe(true);
     const top = projectView(p, 'top');
     expect(lines(top, false).length).toBe(4);
+  });
+});
+
+describe('중심선, 단면도', () => {
+  it('구멍: 평면도에 십자, 정면도에 세로 축선', () => {
+    const axes = axesOf(docOf(box, hole));
+    expect(axes.length).toBe(1);
+    const top = centerLines(axes, 'top', 3);
+    expect(top.length).toBe(2);
+    const xs = top.map((s) => [s.a.x, s.b.x].sort((a, b) => a - b));
+    expect(xs.some(([a, b]) => Math.abs(a - 12) < 1e-9 && Math.abs(b - 28) < 1e-9)).toBe(true);
+    const front = centerLines(axes, 'front', 3);
+    expect(front.length).toBe(1);
+    expect(front[0].a.x).toBeCloseTo(20);
+    expect(Math.abs(front[0].b.y - front[0].a.y)).toBeCloseTo(16);
+  });
+
+  it('카운터보어처럼 같은 축의 원 두 개는 십자 하나', () => {
+    const cb: Entity = { id: 'cb', type: 'circle', c: { x: 20, y: 10 }, r: 8, height: 3, elevation: 7, solidOp: 'cut' };
+    const top = centerLines(axesOf(docOf(box, hole, cb)), 'top', 3);
+    expect(top.length).toBe(2);
+    expect(Math.max(...top.map((s) => Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y)))).toBeCloseTo(22);
+    expect(centerLines(axesOf(docOf(box, hole, cb)), 'front', 3).length).toBe(1);
+  });
+
+  it('해칭: 사각형 안에만, 구멍은 비움', () => {
+    const sq: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    const holeSq: [number, number][] = [[4, 4], [6, 4], [6, 6], [4, 6]];
+    const hs = hatchLines([sq, holeSq], 1);
+    expect(hs.length).toBeGreaterThan(10);
+    for (const h of hs) for (const p of [h.a, h.b]) expect(p.x >= -1e-9 && p.x <= 10 + 1e-9 && p.y >= -1e-9 && p.y <= 10 + 1e-9).toBe(true);
+    // 구멍 가운데 (5,5) 를 지나는 해칭 선은 없음
+    for (const h of hs) {
+      const t = ((5 - h.a.x) * (h.b.x - h.a.x) + (5 - h.a.y) * (h.b.y - h.a.y)) / ((h.b.x - h.a.x) ** 2 + (h.b.y - h.a.y) ** 2);
+      if (t <= 0 || t >= 1) continue;
+      const d = Math.hypot(h.a.x + t * (h.b.x - h.a.x) - 5, h.a.y + t * (h.b.y - h.a.y) - 5);
+      expect(d).toBeGreaterThan(1e-6);
+    }
+  });
+
+  it('구멍 가운데로 자른 단면: 잘린 면 두 조각, 반쪽은 뒤쪽', () => {
+    const r = buildSolid(M, docOf(box, hole))!;
+    const cut = sectionSolid(M, r.mesh, { x: 0, y: 10 }, { x: 40, y: 10 })!;
+    expect(cut.polys.length).toBe(2);
+    const area = cut.polys.reduce((s, p) => s + Math.abs(p.reduce((a, q, i) => a + q[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * q[1], 0) / 2), 0);
+    expect(area).toBeCloseTo((40 - 10) * 10, 0);
+    const hp = prepareMesh(cut.half);
+    // 단면 좌표 z' 는 0 이하 (평면 뒤쪽 반)
+    expect(Math.max(...hp.pos.map((p) => p[2]))).toBeLessThan(1e-4);
+    // 정면에서 본 단면: 구멍 벽이 보이는 선 (숨은선 아님)
+    const vis = projectView(hp, 'top').filter((c) => !c.hidden && c.kind === 'line');
+    expect(vis.some((c) => Math.abs(c.a!.x - 15) < 0.05 && Math.abs(c.b!.x - 15) < 0.05)).toBe(true);
+    // 자르는 선이 솔리드 밖이면 null
+    expect(sectionSolid(M, r.mesh, { x: 0, y: 50 }, { x: 40, y: 50 })).toBeNull();
+  });
+
+  it('단면도와 중심선을 함께 배치', () => {
+    const r = buildSolid(M, docOf(box, hole))!;
+    const p = prepareMesh(r.mesh);
+    const cut = sectionSolid(M, r.mesh, { x: 0, y: 10 }, { x: 40, y: 10 })!;
+    const es = layoutViews(p, { x: 100, y: 0 }, { axes: axesOf(docOf(box, hole)), section: { half: prepareMesh(cut.half), polys: cut.polys, a: { x: 0, y: 10 }, b: { x: 40, y: 10 }, label: 'A' } });
+    expect(es.filter((e) => e.view === 'section' && e.layer === '해칭').length).toBeGreaterThan(5);
+    expect(es.some((e) => e.type === 'text' && e.text === '단면 A-A')).toBe(true);
+    expect(es.filter((e) => e.layer === '중심선').length).toBeGreaterThan(6);
+    expect(es.filter((e) => e.view === 'top' && e.type === 'text' && e.text === 'A').length).toBe(2);
   });
 });

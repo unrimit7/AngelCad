@@ -137,7 +137,15 @@ try {
     });
     if (r.views !== 6 || r.hidden < 2 || r.circles < 2) fail('투상도 ' + JSON.stringify(r));
     console.log('투상도', JSON.stringify(r));
+    // 단면도 (아무것도 안 고르면 가운데 가로로 자름)
+    await page.keyboard.press('Escape');
+    await page.click('header [data-act="section"]');
+    await page.waitForFunction(() => window.__mycad.doc.entities.some((e) => e.view === 'section'));
+    const sec = await page.evaluate(() => ({ hatch: window.__mycad.doc.entities.filter((e) => e.layer === '해칭').length, center: window.__mycad.doc.entities.filter((e) => e.layer === '중심선').length }));
+    if (sec.hatch < 5 || sec.center < 6) fail('단면도 ' + JSON.stringify(sec));
+    console.log('단면도', JSON.stringify(sec));
     await page.screenshot({ path: 'scripts/shot-views.png' });
+    await page.click('header [data-act="undo"]');
     // 도면 시트: A3, 표제란
     await page.click('header [data-act="sheet"]');
     await page.fill('#sheetDlg input[name="name"]', '시험 브래킷');

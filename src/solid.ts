@@ -270,3 +270,45 @@ export function loadManifold(locateFile?: () => string): Promise<ManifoldTopleve
   });
   return loading;
 }
+
+/** 단면: 자르는 선(도면 위 두 점)을 지나는 세로 평면으로 자른 결과 (단면 좌표) */
+export interface SectionResult {
+  /** 평면 뒤쪽(보는 사람 반대쪽)에 남은 반쪽. 좌표는 (선 방향 거리, 높이 z, 보는 사람 쪽 거리) */
+  half: SolidMesh;
+  /** 잘린 면 윤곽 (선 방향 거리, 높이). 구멍은 안쪽 고리 (짝홀 규칙) */
+  polys: [number, number][][];
+}
+
+/**
+ * 솔리드를 선 a→b 를 지나는 세로 평면으로 자른다. 보는 사람은 선의 오른쪽에서 왼쪽(선 방향의 왼쪽 법선 쪽)을
+ * 바라보고, 그쪽 반이 남는다. 가로로 왼쪽→오른쪽 그은 선이면 정면에서 보는 것과 같다. 평면이 솔리드를 못 지나면 null
+ */
+export function sectionSolid(M: ManifoldToplevel, mesh: SolidMesh, a: Pt, b: Pt): SectionResult | null {
+  const L = Math.hypot(b.x - a.x, b.y - a.y);
+  if (L < 1e-9) return null;
+  const d = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
+  const n = { x: -d.y, y: d.x };
+  const trash: { delete(): void }[] = [];
+  try {
+    const src = new M.Manifold(new M.Mesh({ numProp: 3, vertProperties: Float32Array.from(mesh.positions), triVerts: Uint32Array.from(mesh.indices) }));
+    trash.push(src);
+    // 월드 → 단면 좌표: x' = d·(p-a), y' = z, z' = -n·(p-a) (행렬식 +1, 열 우선)
+    const m: Mat4 = [d.x, 0, -n.x, 0, d.y, 0, -n.y, 0, 0, 1, 0, 0, -(d.x * a.x + d.y * a.y), 0, n.x * a.x + n.y * a.y, 1];
+    const local = src.transform(m);
+    trash.push(local);
+    const cs = local.slice(0);
+    trash.push(cs);
+    const polys = cs.toPolygons().map((p) => p.map((q) => [q[0], q[1]] as [number, number]));
+    if (!polys.length) return null;
+    const half = local.trimByPlane([0, 0, -1], 0); // z' <= 0 (평면 뒤쪽)
+    trash.push(half);
+    if (half.isEmpty()) return null;
+    const g = half.getMesh();
+    const np = g.numProp, nv = g.vertProperties.length / np;
+    const positions = new Float32Array(nv * 3);
+    for (let i = 0; i < nv; i++) for (let k = 0; k < 3; k++) positions[i * 3 + k] = g.vertProperties[i * np + k];
+    return { half: { positions, indices: new Uint32Array(g.triVerts) }, polys };
+  } finally {
+    for (const t of trash) t.delete();
+  }
+}

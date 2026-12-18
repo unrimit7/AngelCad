@@ -1,7 +1,8 @@
 // 3D 솔리드 메시에서 6방향 정투상도(외형선, 숨은선)를 만들어 2D 도형으로 배치한다 (제3각법)
 import type { SolidMesh } from './solid';
-import type { Entity, Pt } from './model';
-import { newId } from './model';
+import type { CadDoc, Entity, Pt } from './model';
+import { is3D, isVisible, newId } from './model';
+import { defaultAxis, outline } from './solid';
 
 export type ViewName = 'top' | 'front' | 'right' | 'left' | 'back' | 'bottom';
 
@@ -398,13 +399,113 @@ function viewBox(pm: PreparedMesh, view: ViewName) {
   return { u0, v0, w: u1 - u0, h: v1 - v0 };
 }
 
-export const PROJ_LAYERS = { visible: '외형선', hidden: '숨은선', label: '투상도 이름' } as const;
+export const PROJ_LAYERS = { visible: '외형선', hidden: '숨은선', label: '투상도 이름', center: '중심선', hatch: '해칭' } as const;
+
+/** 원통(구멍, 기둥, 회전체)의 축: p + u·t (t0~t1), 반지름 r */
+export interface CenterAxis {
+  p: V3;
+  u: V3;
+  t0: number;
+  t1: number;
+  r: number;
+}
+
+/** 문서의 3D 도형에서 중심선을 그릴 축: 돌출한 원(세로 축)과 회전체(누운 축) */
+export function axesOf(doc: CadDoc): CenterAxis[] {
+  const out: CenterAxis[] = [];
+  for (const e of doc.entities) {
+    if (!is3D(e) || !isVisible(doc, e)) continue;
+    const z0 = e.elevation ?? 0;
+    if ((e.revolve ?? 0) > 0) {
+      const ax = e.axis ?? defaultAxis(e);
+      const L = Math.hypot(ax.b.x - ax.a.x, ax.b.y - ax.a.y);
+      if (L < 1e-9) continue;
+      const u: V3 = [(ax.b.x - ax.a.x) / L, (ax.b.y - ax.a.y) / L, 0];
+      const pts = outline(e);
+      const ts = pts.map((q) => (q.x - ax.a.x) * u[0] + (q.y - ax.a.y) * u[1]);
+      const r = Math.max(...pts.map((q) => Math.abs(-(q.x - ax.a.x) * u[1] + (q.y - ax.a.y) * u[0])));
+      out.push({ p: [ax.a.x, ax.a.y, z0], u, t0: Math.min(...ts), t1: Math.max(...ts), r });
+    } else if (e.type === 'circle') {
+      out.push({ p: [e.c.x, e.c.y, z0], u: [0, 0, 1], t0: 0, t1: e.height ?? 0, r: e.r });
+    }
+  }
+  return out;
+}
+
+/** 한 보기의 중심선 조각 (투상 좌표). 축이 보는 방향이면 십자, 아니면 축선. ext 는 윤곽 밖으로 나가는 길이 */
+export function centerLines(axes: CenterAxis[], view: ViewName, ext: number): ProjSeg[] {
+  const f = VIEWS[view];
+  // 같은 자리 축(예: 카운터보어 두 원)은 반지름이 큰 쪽 하나만
+  const best = new Map<string, { A: V3; B: V3; end: boolean; r: number }>();
+  for (const ax of axes) {
+    const at = (t: number) => f([ax.p[0] + ax.u[0] * t, ax.p[1] + ax.u[1] * t, ax.p[2] + ax.u[2] * t]);
+    const A = at(ax.t0), B = at(ax.t1);
+    const end = Math.hypot(B[0] - A[0], B[1] - A[1]) < 1e-6;
+    const key = end ? `x${Math.round(A[0] * 100)},${Math.round(A[1] * 100)}` : `l${[A[0], A[1], B[0], B[1]].map((v) => Math.round(v * 100)).join(',')}`;
+    const prev = best.get(key);
+    if (!prev || ax.r > prev.r) best.set(key, { A, B, end, r: ax.r });
+  }
+  const out: ProjSeg[] = [];
+  for (const { A, B, end, r } of best.values()) {
+    if (end) {
+      const h = r + ext;
+      out.push({ a: { x: A[0] - h, y: A[1] }, b: { x: A[0] + h, y: A[1] }, hidden: false });
+      out.push({ a: { x: A[0], y: A[1] - h }, b: { x: A[0], y: A[1] + h }, hidden: false });
+    } else {
+      const L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+      const ux = (B[0] - A[0]) / L, uy = (B[1] - A[1]) / L;
+      out.push({ a: { x: A[0] - ux * ext, y: A[1] - uy * ext }, b: { x: B[0] + ux * ext, y: B[1] + uy * ext }, hidden: false });
+    }
+  }
+  // 한 줄 위에 겹친 축선(같은 축의 구멍과 카운터보어 등)은 하나로
+  return mergeSegs(out, 1e-4);
+}
+
+/** 다각형(짝홀 규칙) 안을 각도 ang 의 평행선으로 채운 해칭 선 */
+export function hatchLines(polys: [number, number][][], pitch: number, ang = Math.PI / 4): ProjSeg[] {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  // 해칭 방향이 가로가 되도록 돌린 좌표에서 가로줄과 만나는 점을 구함
+  const rot = polys.map((p) => p.map(([x, y]) => [x * c + y * s, -x * s + y * c] as [number, number]));
+  const ys = rot.flat().map((q) => q[1]);
+  if (!ys.length) return [];
+  const out: ProjSeg[] = [];
+  for (let k = Math.ceil(Math.min(...ys) / pitch); k * pitch <= Math.max(...ys); k++) {
+    const y = k * pitch;
+    const xs: number[] = [];
+    for (const p of rot) {
+      for (let i = 0; i < p.length; i++) {
+        const [x1, y1] = p[i], [x2, y2] = p[(i + 1) % p.length];
+        if (y1 <= y !== y2 <= y) xs.push(x1 + ((y - y1) * (x2 - x1)) / (y2 - y1));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const back = (x: number): Pt => ({ x: x * c - y * s, y: x * s + y * c });
+      out.push({ a: back(xs[i]), b: back(xs[i + 1]), hidden: false });
+    }
+  }
+  return out;
+}
+
+/** 단면도 재료: 자른 반쪽(단면 좌표), 잘린 면 윤곽, 자르는 선(도면 좌표), 이름 */
+export interface SectionInput {
+  half: PreparedMesh;
+  polys: [number, number][][];
+  a: Pt;
+  b: Pt;
+  label: string;
+}
 
 /**
  * 6방향 투상도를 제3각법으로 배치한 2D 도형. origin 은 좌측면도 왼쪽 아래 근처 (저면도 줄 아래).
  * 정면도를 가운데에 두고 위 평면도, 아래 저면도, 오른쪽 우측면도와 배면도, 왼쪽 좌측면도
  */
-export function layoutViews(pm: PreparedMesh, origin: Pt, views: ViewName[] = ['front', 'top', 'right', 'left', 'back', 'bottom']): Entity[] {
+export function layoutViews(
+  pm: PreparedMesh,
+  origin: Pt,
+  opts: { views?: ViewName[]; axes?: CenterAxis[]; section?: SectionInput } = {},
+): Entity[] {
+  const views = opts.views ?? ['front', 'top', 'right', 'left', 'back', 'bottom'];
   const fb = viewBox(pm, 'front'), tb = viewBox(pm, 'top');
   const W = fb.w, H = fb.h, D = tb.h;
   const g = Math.max(10, Math.ceil((0.3 * Math.max(W, H, D)) / 5) * 5);
@@ -420,6 +521,7 @@ export function layoutViews(pm: PreparedMesh, origin: Pt, views: ViewName[] = ['
     back: { x: x1 + W + g + D + g, y: y1 },
   };
   const out: Entity[] = [];
+  const ext = Math.max(2, Math.min(5, g * 0.15)); // 중심선이 윤곽 밖으로 나가는 길이
   for (const v of views) {
     const vb = viewBox(pm, v);
     const o = cellOf[v];
@@ -431,10 +533,69 @@ export function layoutViews(pm: PreparedMesh, origin: Pt, views: ViewName[] = ['
       else if (c.kind === 'circle') out.push({ id: newId(), type: 'circle', c: T(c.c!), r: c.r!, ...style, ...tag });
       else out.push({ id: newId(), type: 'arc', c: T(c.c!), r: c.r!, a0: c.a0!, a1: c.a1!, ...style, ...tag });
     }
+    for (const c of centerLines(opts.axes ?? [], v, ext)) out.push({ id: newId(), type: 'line', a: T(c.a), b: T(c.b), layer: PROJ_LAYERS.center, ...tag });
+    if (v === 'top' && opts.section) out.push(...cuttingPlane(pm, opts.section, T, ext, textSize, tag));
     out.push({
       id: newId(), type: 'text', text: VIEW_LABELS[v], size: textSize, align: 'center',
       p: { x: o.x + vb.w / 2, y: o.y - textSize * 2 }, layer: PROJ_LAYERS.label, ...tag,
     });
+  }
+  if (opts.section) out.push(...sectionView(opts.section, { x: x1 + W + g, y: y1 + H + g }, textSize, pm.diag, opts.axes ?? [], ext));
+  return out;
+}
+
+/** 단면도: 잘린 반쪽의 보이는 선(숨은선은 안 그림) + 잘린 면 해칭. o 는 왼쪽 아래 자리 */
+function sectionView(sec: SectionInput, o: Pt, textSize: number, diag: number, axes: CenterAxis[], ext: number): Entity[] {
+  const tag = { view: 'section' };
+  let u0 = Infinity, v0 = Infinity, u1 = -Infinity;
+  for (const p of sec.half.pos) [u0, v0, u1] = [Math.min(u0, p[0]), Math.min(v0, p[1]), Math.max(u1, p[0])];
+  const T = (p: Pt): Pt => ({ x: p.x - u0 + o.x, y: p.y - v0 + o.y });
+  const out: Entity[] = [];
+  for (const c of projectView(sec.half, 'top')) {
+    if (c.hidden) continue;
+    const style = { layer: PROJ_LAYERS.visible };
+    if (c.kind === 'line') out.push({ id: newId(), type: 'line', a: T(c.a!), b: T(c.b!), ...style, ...tag });
+    else if (c.kind === 'circle') out.push({ id: newId(), type: 'circle', c: T(c.c!), r: c.r!, ...style, ...tag });
+    else out.push({ id: newId(), type: 'arc', c: T(c.c!), r: c.r!, a0: c.a0!, a1: c.a1!, ...style, ...tag });
+  }
+  // 잘린 면에 걸친 축은 단면 좌표로 옮겨 중심선
+  const L = Math.hypot(sec.b.x - sec.a.x, sec.b.y - sec.a.y) || 1;
+  const d = { x: (sec.b.x - sec.a.x) / L, y: (sec.b.y - sec.a.y) / L };
+  const loc = (q: V3): V3 => [(q[0] - sec.a.x) * d.x + (q[1] - sec.a.y) * d.y, q[2], (q[0] - sec.a.x) * d.y - (q[1] - sec.a.y) * d.x];
+  const near = axes
+    .map((ax) => {
+      const p = loc(ax.p);
+      const q = loc([ax.p[0] + ax.u[0], ax.p[1] + ax.u[1], ax.p[2] + ax.u[2]]);
+      return { ...ax, p, u: [q[0] - p[0], q[1] - p[1], q[2] - p[2]] as V3 };
+    })
+    .filter((ax) => Math.abs(ax.p[2]) <= ax.r && Math.abs(ax.u[2]) < 1e-9);
+  for (const c of centerLines(near, 'top', ext)) out.push({ id: newId(), type: 'line', a: T(c.a), b: T(c.b), layer: PROJ_LAYERS.center, ...tag });
+  const pitch = Math.max(1, Math.round((diag / 30) * 2) / 2);
+  for (const h of hatchLines(sec.polys, pitch)) out.push({ id: newId(), type: 'line', a: T(h.a), b: T(h.b), layer: PROJ_LAYERS.hatch, ...tag });
+  out.push({
+    id: newId(), type: 'text', text: `단면 ${sec.label}-${sec.label}`, size: textSize, align: 'center',
+    p: { x: o.x + (u1 - u0) / 2, y: o.y - textSize * 2 }, layer: PROJ_LAYERS.label, ...tag,
+  });
+  return out;
+}
+
+/** 평면도 위 자르는 선: 모델을 가로지르는 1점 쇄선, 양 끝에 보는 방향 화살표와 이름 */
+function cuttingPlane(pm: PreparedMesh, sec: SectionInput, T: (p: Pt) => Pt, ext: number, textSize: number, tag: { view: string }): Entity[] {
+  const L = Math.hypot(sec.b.x - sec.a.x, sec.b.y - sec.a.y) || 1;
+  const d = { x: (sec.b.x - sec.a.x) / L, y: (sec.b.y - sec.a.y) / L };
+  const n = { x: -d.y, y: d.x };
+  const ts = pm.pos.map((p) => (p[0] - sec.a.x) * d.x + (p[1] - sec.a.y) * d.y);
+  const t0 = Math.min(...ts) - ext * 2, t1 = Math.max(...ts) + ext * 2;
+  const P = (t: number, k = 0): Pt => T({ x: sec.a.x + d.x * t + n.x * k, y: sec.a.y + d.y * t + n.y * k });
+  const out: Entity[] = [{ id: newId(), type: 'line', a: P(t0), b: P(t1), layer: PROJ_LAYERS.center, ...tag }];
+  const al = textSize * 1.6, ah = textSize * 0.6;
+  for (const t of [t0, t1]) {
+    const style = { layer: PROJ_LAYERS.visible, ...tag };
+    out.push({ id: newId(), type: 'line', a: P(t), b: P(t, al), ...style });
+    out.push({ id: newId(), type: 'line', a: P(t, al), b: P(t - ah * 0.5, al - ah), ...style });
+    out.push({ id: newId(), type: 'line', a: P(t, al), b: P(t + ah * 0.5, al - ah), ...style });
+    const q = P(t + (t === t0 ? -1 : 1) * textSize, al * 0.5);
+    out.push({ id: newId(), type: 'text', text: sec.label, size: textSize, align: 'center', valign: 'middle', p: q, layer: PROJ_LAYERS.label, ...tag });
   }
   return out;
 }

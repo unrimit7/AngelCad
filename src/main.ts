@@ -30,11 +30,11 @@ const TOOL_NAMES: Record<Tool, string> = {
 };
 
 /** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
-const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views' | 'sheet'> = {
+const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views' | 'sheet' | 'section'> = {
   l: 'line', line: 'line', pl: 'polyline', p: 'polyline', rec: 'rect', r: 'rect', c: 'circle', ci: 'circle', a: 'arc', arc: 'arc',
   t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim',
   m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
-  x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views', sheet: 'sheet',
+  x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views', sheet: 'sheet', sec: 'section', section: 'section',
 };
 /** 명령 전에 객체를 먼저 골라야 하는 명령 */
 const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'explode', 'join'];
@@ -656,6 +656,7 @@ function submitCmd() {
   else if (t === 'layers') openLayers();
   else if (t === 'views') void makeViews();
   else if (t === 'sheet') void openSheet();
+  else if (t === 'section') void makeViews(true);
   else if (t) setTool(t);
   else toast(`알 수 없는 명령: ${raw}`);
 }
@@ -1080,6 +1081,7 @@ function renderProps() {
         · <b>회전체</b>: 단면을 선과 함께 선택하고 방식을 회전체로 고르면 그 선을 축으로 돌려요<br/>
         · 내보내기의 <b>STL</b>, <b>3MF</b>는 mm 단위 3D 프린트 파일이에요. 닫힌 솔리드인지 확인해서 알려 줘요<br/>
         · <b>도면 시트</b>(SHEET): A4/A3/A2 테두리와 표제란을 투상도 둘레에 축척대로 그려요. 내보내기의 <b>PDF</b>는 인쇄 창에서 'PDF로 저장'을 고르면 종이 크기 그대로 저장돼요<br/>
+        · <b>단면도</b>(SEC): 스케치에 자를 선을 긋고 골라서 누르면 그 선으로 자른 단면 A-A 를 해칭과 함께 그려요 (선이 왼쪽→오른쪽이면 앞에서 본 단면). 아무것도 안 고르면 가운데 가로로 자르고, 이미 있으면 빼요<br/>
         · <b>투상도</b>(VB): 3D 솔리드를 정면도·평면도·우측면도·좌측면도·배면도·저면도로 그려 오른쪽에 놓아요 (제3각법, 가려진 모서리는 숨은선). 선/원/호라서 바로 치수를 넣을 수 있어요. 다시 누르면 새 형상으로 바꿔 그려요<br/><br/>
         <b>단축키</b><br/>
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
@@ -1440,18 +1442,48 @@ async function exportPrint(kind: 'stl' | '3mf') {
 }
 
 /** 3D 솔리드에서 6방향 투상도를 만들어 도면 오른쪽에 놓는다 (이전 투상도는 지우고 다시) */
-async function makeViews() {
+async function makeViews(sectionCmd = false) {
   if (!doc.entities.some(is3D)) return toast('높이가 있거나 회전체인 3D 도형이 없어요');
   const v = await ensure3D();
   v.update(doc);
   const r = v.solid();
   if (!r) return toast('합치기 도형이 없어요 (빼기 도형만 있어요)');
-  const { prepareMesh, layoutViews, PROJ_LAYERS } = await import('./projection');
+  const { prepareMesh, layoutViews, axesOf, PROJ_LAYERS } = await import('./projection');
   const pm = prepareMesh(r.mesh);
+  // 단면: 단면도 명령이면 고른 선(없으면 가운데 가로선)으로 정하거나, 이미 있으면 끔
+  let section = doc.section;
+  let msg = '';
+  if (sectionCmd) {
+    const line = doc.entities.find((e) => selection.has(e.id) && e.type === 'line');
+    if (line?.type === 'line' && line.view) return toast('투상도 말고 원래 스케치 위에 자를 선을 긋고 골라 주세요');
+    if (line?.type === 'line') section = { a: { ...line.a }, b: { ...line.b } };
+    else if (section) {
+      section = undefined;
+      msg = '단면도를 뺐어요';
+    } else {
+      const cy = (r.box.min[1] + r.box.max[1]) / 2;
+      section = { a: { x: r.box.min[0], y: cy }, b: { x: r.box.max[0], y: cy } };
+    }
+  }
+  let secIn: import('./projection').SectionInput | undefined;
+  if (section) {
+    const { loadManifold, sectionSolid } = await import('./solid');
+    const cut = sectionSolid(await loadManifold(), r.mesh, section.a, section.b);
+    if (cut) secIn = { half: prepareMesh(cut.half), polys: cut.polys, a: section.a, b: section.b, label: 'A' };
+    else {
+      section = undefined;
+      msg = '자르는 선이 솔리드를 지나지 않아 단면도를 뺐어요';
+    }
+  }
   commit(() => {
+    if (section) doc.section = section;
+    else delete doc.section;
     const had = doc.entities.some((e) => e.view);
     doc.entities = doc.entities.filter((e) => !e.view);
-    const want: [string, Linetype][] = [[PROJ_LAYERS.visible, 'continuous'], [PROJ_LAYERS.hidden, 'hidden'], [PROJ_LAYERS.label, 'continuous']];
+    const want: [string, Linetype][] = [
+      [PROJ_LAYERS.visible, 'continuous'], [PROJ_LAYERS.hidden, 'hidden'], [PROJ_LAYERS.center, 'center'],
+      [PROJ_LAYERS.hatch, 'continuous'], [PROJ_LAYERS.label, 'continuous'],
+    ];
     for (const [name, linetype] of want) {
       const l = doc.layers.find((x) => x.name === name);
       if (!l) doc.layers.push({ name, color: DEFAULT_COLOR, linetype, visible: true });
@@ -1463,10 +1495,10 @@ async function makeViews() {
       const gap = bb ? Math.max(60, (bb.maxX - bb.minX) * 0.5) : 0;
       doc.viewOrigin = bb ? { x: bb.maxX + gap, y: bb.minY } : { x: 0, y: 0 };
     }
-    doc.entities.push(...layoutViews(pm, doc.viewOrigin));
+    doc.entities.push(...layoutViews(pm, doc.viewOrigin, { axes: axesOf(doc), section: secIn }));
   });
   fitView();
-  toast('투상도를 그렸어요 (외형선, 숨은선 레이어). 치수 도구로 바로 치수를 넣을 수 있어요');
+  toast(msg || (secIn ? '단면 A-A 를 평면도 오른쪽에 그렸어요. 자를 곳을 바꾸려면 스케치에 선을 긋고 골라서 다시 단면도' : '투상도를 그렸어요 (외형선, 숨은선, 중심선). 치수 도구로 바로 치수를 넣을 수 있어요'));
 }
 
 /** 도면 시트(테두리, 표제란) 설정 창. 적용하면 투상도(없으면 도면 전체) 둘레에 축척대로 그림 */
@@ -1948,6 +1980,7 @@ document.addEventListener('click', (ev) => {
     case 'settings': openSettings(); break;
     case 'layers': openLayers(); break;
     case 'views': void makeViews(); break;
+    case 'section': void makeViews(true); break;
     case 'sheet': void openSheet(); break;
     case 'export-pdf': void exportPDF(); break;
     case 'touchui': setTouchUI(!touchUI, true); break;
