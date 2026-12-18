@@ -393,6 +393,12 @@ export function isClosedShape(e: Entity): e is RectEnt | CircleEnt | PolylineEnt
 }
 
 /** 3D 솔리드가 되는 도형 (높이가 있거나 회전체) */
+/** 3D 화면에 바닥 선으로 그릴 2D 도형인가: 치수·글자·기호, 투상도, 도면 시트는 종이 위 주석이라 빼고, 솔리드도 뺌 */
+export function isFlat3D(e: Entity): boolean {
+  if (e.view || e.sheet || is3D(e)) return false;
+  return !(e.type === 'dim' || e.type === 'rdim' || e.type === 'text' || e.type === 'gtol');
+}
+
 export function is3D(e: Entity): boolean {
   return isClosedShape(e) && ((e.height ?? 0) > 0 || (e.revolve ?? 0) > 0);
 }

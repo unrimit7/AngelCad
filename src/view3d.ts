@@ -4,8 +4,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ManifoldToplevel } from 'manifold-3d';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import type { CadDoc } from './model';
-import { is3D, isVisible } from './model';
-import { docBBox, entityPrims } from './geom';
+import { is3D, isFlat3D, isVisible } from './model';
+import { entityPrims, primsBBox } from './geom';
 import { buildSolid, loadManifold, type SolidResult } from './solid';
 
 export interface View3D {
@@ -62,6 +62,11 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
     }
   }
 
+  // 투상도·시트·치수는 도면 종이 위 주석이라 3D 에 넣지 않음 (넣으면 회전/확대 중심이 부품에서 벗어남)
+  const flatEnts = (doc: CadDoc) => doc.entities.filter((e) => isVisible(doc, e) && isFlat3D(e));
+  const sceneBBox = (doc: CadDoc) =>
+    primsBBox(doc.entities.filter((e) => isVisible(doc, e) && (isFlat3D(e) || is3D(e))).flatMap((e) => entityPrims(e, doc.dimStyle)));
+
   function update(doc: CadDoc) {
     clear(model);
     clear(helpers);
@@ -80,9 +85,7 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
       model.add(new THREE.Mesh(geo, solidMat));
       helpers.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edgeMat));
     }
-    for (const e of doc.entities) {
-      if (!isVisible(doc, e) || is3D(e)) continue;
-      if (e.type === 'dim' || e.type === 'rdim' || e.type === 'text' || e.type === 'gtol') continue;
+    for (const e of flatEnts(doc)) {
       // 높이가 없는 도형은 바닥에 선으로 표시
       const z = e.elevation ?? 0;
       for (const p of entityPrims(e, doc.dimStyle)) {
@@ -100,7 +103,7 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
         if (pts.length > 1) helpers.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), flatMat));
       }
     }
-    const bb = docBBox(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+    const bb = sceneBBox(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
     const size = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY, 10);
     const step = Math.pow(10, Math.floor(Math.log10(size / 2)));
     const gridSize = Math.ceil((size * 2) / step) * step;
@@ -117,7 +120,7 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
 
   function frame(doc: CadDoc) {
     const box = new THREE.Box3().setFromObject(model.children.length ? model : helpers);
-    const bb = docBBox(doc);
+    const bb = sceneBBox(doc);
     if (bb) box.union(new THREE.Box3(new THREE.Vector3(bb.minX, bb.minY, 0), new THREE.Vector3(bb.maxX, bb.maxY, 0)));
     const c = box.getCenter(new THREE.Vector3());
     const r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 10);
