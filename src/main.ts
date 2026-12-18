@@ -1376,10 +1376,14 @@ function renderProps() {
   if (solids.length) {
     const s0 = solids[0];
     const rev = (s0.revolve ?? 0) > 0;
+    const ball = s0.type === 'circle' && !!s0.sphere;
+    const ballOpt = solids.every((e) => e.type === 'circle') ? opt('sphere', '구 (공)', ball) : '';
     fields.push(`<div class="sec"><h4>3D</h4></div>`);
-    field('방식', `<select data-k="solidKind">${opt('extrude', '돌출', !rev)}${opt('revolve', '회전체', rev)}</select>`);
+    field('방식', `<select data-k="solidKind">${opt('extrude', '돌출', !rev && !ball)}${opt('revolve', '회전체', rev && !ball)}${ballOpt}</select>`);
     field('종류', `<select data-k="solidOp">${opt('', '합치기 (살)', s0.solidOp !== 'cut')}${opt('cut', '빼기 (구멍, 홈)', s0.solidOp === 'cut')}</select>`);
-    if (rev) {
+    if (ball) {
+      field('지름', `<span class="muted">${Math.round(s0.type === 'circle' ? s0.r * 2 * 1000 : 0) / 1000} (원의 지름)</span>`);
+    } else if (rev) {
       num('revolve', '회전 각도(°)', s0.revolve ?? 360);
       if ((s0.revolve ?? 360) < 360) field('회전 방향', `<select data-k="revolveDown">${opt('', '바닥에서 위로', !s0.revolveDown)}${opt('down', '바닥에서 아래로', !!s0.revolveDown)}</select>`);
       field('회전 축', `<span class="muted">${s0.axis ? '지정한 선' : '도형 왼쪽 세로선'}</span>`);
@@ -1495,13 +1499,21 @@ function applyProp(key: string, input: HTMLInputElement) {
           else delete e.revolveDown;
         } else if (key === 'revolve') {
           if (!isNaN(v)) e.revolve = Math.min(360, Math.max(1, v));
+        } else if (input.value === 'sphere') {
+          if (e.type !== 'circle') continue;
+          e.sphere = true;
+          delete e.revolve;
+          delete e.revolveDown;
+          delete e.axis;
         } else if (input.value === 'revolve') {
+          delete e.sphere;
           e.revolve = 360;
           if (line?.type === 'line') e.axis = { a: { ...line.a }, b: { ...line.b } };
         } else {
           delete e.revolve;
           delete e.revolveDown;
           delete e.axis;
+          delete e.sphere;
         }
       }
       return;

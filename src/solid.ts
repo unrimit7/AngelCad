@@ -60,6 +60,11 @@ export function defaultAxis(e: Entity): { a: Pt; b: Pt } {
 function solidOf(M: ManifoldToplevel, e: Entity, trash: { delete(): void }[], warnings: string[]): Manifold | null {
   if (!isClosedShape(e)) return null;
   const z0 = e.elevation ?? 0;
+  if (e.type === 'circle' && e.sphere) {
+    const ball = M.Manifold.sphere(e.r, circleSegments(e.r));
+    trash.push(ball);
+    return ball.translate(e.c.x, e.c.y, z0 + e.r);
+  }
   const pts = outline(e);
   if ((e.revolve ?? 0) > 0) {
     const ax = e.axis ?? defaultAxis(e);

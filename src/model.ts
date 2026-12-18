@@ -15,6 +15,8 @@ interface Base {
   solidOp?: 'cut';
   /** 회전체 각도(°). 있으면 돌출 대신 axis 를 축으로 회전 */
   revolve?: number;
+  /** 원을 구(공)로. 공 아래쪽이 바닥 Z 에 닿음 (원만 의미 있음) */
+  sphere?: true;
   /** 360° 보다 작은 회전체가 바닥면에서 아래로 돌아가면 true (기본은 위로) */
   revolveDown?: true;
   /** 회전 축 (도면 위 두 점). 없으면 도형 왼쪽 끝 세로선 */
@@ -391,16 +393,18 @@ export function styleOf(e: Entity): Pick<Base, 'layer' | 'color' | 'linetype' | 
 
 /** 3D 로 돌출 가능한 닫힌 도형인지 */
 export function isClosedShape(e: Entity): e is RectEnt | CircleEnt | PolylineEnt {
-  return e.type === 'rect' || e.type === 'circle' || (e.type === 'polyline' && e.closed && e.pts.length >= 3);
+  if (e.type === 'rect' || e.type === 'circle') return true;
+  // 점 2개라도 호 구간이 있으면 닫힌 모양 (반원: 호 + 지름선을 결합한 것)
+  return e.type === 'polyline' && e.closed && (e.pts.length >= 3 || (e.pts.length === 2 && !!e.bulges?.some((b) => Math.abs(b) > 1e-9)));
 }
 
-/** 3D 솔리드가 되는 도형 (높이가 있거나 회전체) */
 /** 3D 화면에 바닥 선으로 그릴 2D 도형인가: 치수·글자·기호, 투상도, 도면 시트는 종이 위 주석이라 빼고, 솔리드도 뺌 */
 export function isFlat3D(e: Entity): boolean {
   if (e.view || e.sheet || is3D(e)) return false;
   return !(e.type === 'dim' || e.type === 'rdim' || e.type === 'text' || e.type === 'gtol');
 }
 
+/** 3D 솔리드가 되는 도형 (높이가 있거나 회전체, 구) */
 export function is3D(e: Entity): boolean {
-  return isClosedShape(e) && ((e.height ?? 0) > 0 || (e.revolve ?? 0) > 0);
+  return isClosedShape(e) && ((e.height ?? 0) > 0 || (e.revolve ?? 0) > 0 || (e.type === 'circle' && !!e.sphere));
 }

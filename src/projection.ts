@@ -426,7 +426,8 @@ export function axesOf(doc: CadDoc): CenterAxis[] {
       const r = Math.max(...pts.map((q) => Math.abs(-(q.x - ax.a.x) * u[1] + (q.y - ax.a.y) * u[0])));
       out.push({ p: [ax.a.x, ax.a.y, z0], u, t0: Math.min(...ts), t1: Math.max(...ts), r });
     } else if (e.type === 'circle') {
-      out.push({ p: [e.c.x, e.c.y, z0], u: [0, 0, 1], t0: 0, t1: e.height ?? 0, r: e.r });
+      const h = e.sphere ? 2 * e.r : e.height ?? 0;
+      out.push({ p: [e.c.x, e.c.y, z0], u: [0, 0, 1], t0: 0, t1: h, r: e.r });
     }
   }
   return out;

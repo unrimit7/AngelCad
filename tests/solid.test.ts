@@ -4,6 +4,7 @@ import type { ManifoldToplevel } from 'manifold-3d';
 import { buildSolid, isWatertight, loadManifold } from '../src/solid';
 import { crc32, to3MF, toSTL } from '../src/meshfile';
 import { newDoc, type Entity } from '../src/model';
+import { joinEntities } from '../src/edit';
 
 let M: ManifoldToplevel;
 beforeAll(async () => {
@@ -61,6 +62,29 @@ describe('3D 솔리드', () => {
     expect(r.box.max[1]).toBeCloseTo(30, 5);
     expect(r.box.max[2]).toBeCloseTo(10, 1);
     expect(isWatertight(r.mesh)).toBe(true);
+  });
+
+  it('구: 원을 공으로, 아래쪽이 바닥 Z 에 닿음', () => {
+    const r = buildSolid(M, docOf({ id: 's', type: 'circle', c: { x: 10, y: 20 }, r: 15, sphere: true, elevation: 5 }))!;
+    const v = (4 / 3) * Math.PI * 15 ** 3;
+    expect(r.volume).toBeGreaterThan(v * 0.98);
+    expect(r.volume).toBeLessThan(v);
+    expect(r.box.min[2]).toBeCloseTo(5, 3);
+    expect(r.box.max[2]).toBeCloseTo(35, 3);
+    expect(r.box.min[0]).toBeCloseTo(-5, 1);
+    expect(isWatertight(r.mesh)).toBe(true);
+  });
+
+  it('반원(호+지름선)을 결합(J)한 뒤 회전체로 돌리면 공', () => {
+    const arc: Entity = { id: 'a', type: 'arc', c: { x: 0, y: 0 }, r: 10, a0: -Math.PI / 2, a1: Math.PI / 2 };
+    const dia: Entity = { id: 'l', type: 'line', a: { x: 0, y: 10 }, b: { x: 0, y: -10 } };
+    const j = joinEntities([arc, dia]);
+    expect(j.add.length).toBe(1);
+    const half = { ...j.add[0], revolve: 360 } as Entity;
+    const r = buildSolid(M, docOf(half))!;
+    const v = (4 / 3) * Math.PI * 1000;
+    expect(r.volume).toBeGreaterThan(v * 0.97);
+    expect(r.volume).toBeLessThan(v * 1.001);
   });
 
   it('회전체: 반 바퀴는 기본 위로, revolveDown 이면 아래로', () => {
