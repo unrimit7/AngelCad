@@ -43,6 +43,9 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
   const fill = new THREE.DirectionalLight(0xffffff, 0.5);
   fill.position.set(-1, 1, 0.5);
   scene.add(fill);
+  // 카메라 쪽에서 비추는 빛: 아래나 뒤에서 봐도 면이 어둡지 않게
+  const head = new THREE.DirectionalLight(0xffffff, 0.7);
+  scene.add(head, head.target);
 
   const model = new THREE.Group();
   const helpers = new THREE.Group();
@@ -137,14 +140,15 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
     }
   }
 
-  function frame(doc: CadDoc) {
+  /** 모델 전체가 보이게. dir 은 모델에서 카메라 쪽 방향 (없으면 등각) */
+  function frame(doc: CadDoc, dir = new THREE.Vector3(1.7, -2.3, 1.6)) {
     const box = new THREE.Box3().setFromObject(model.children.length ? model : helpers);
     const bb = sceneBBox(doc);
     if (bb) box.union(new THREE.Box3(new THREE.Vector3(bb.minX, bb.minY, 0), new THREE.Vector3(bb.maxX, bb.maxY, 0)));
     const c = box.getCenter(new THREE.Vector3());
     const r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 10);
     controls.target.copy(c);
-    camera.position.set(c.x + r * 1.7, c.y - r * 2.3, c.z + r * 1.6);
+    camera.position.copy(c).addScaledVector(dir.clone().normalize(), r * 3.2);
     camera.near = r / 100;
     camera.far = r * 100;
     camera.updateProjectionMatrix();
@@ -158,6 +162,42 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
     camera.updateProjectionMatrix();
   }
 
+  // 보기 방향 단추 (모델에서 카메라 쪽 방향). 위/아래는 z 축과 딱 겹치면 화면이 돌아가므로 살짝 앞으로
+  const VIEWS: [string, string, [number, number, number]][] = [
+    ['등각', '비스듬히 위에서 (더블클릭과 같음)', [1.7, -2.3, 1.6]],
+    ['위', '위에서 내려다보기', [0, -1e-3, 1]],
+    ['아래', '아래에서 올려다보기 (바닥면)', [0, -1e-3, -1]],
+    ['앞', '앞(−Y)에서', [0, -1, 0]],
+    ['뒤', '뒤(+Y)에서', [0, 1, 0]],
+    ['왼쪽', '왼쪽(−X)에서', [-1, 0, 0]],
+    ['오른쪽', '오른쪽(+X)에서', [1, 0, 0]],
+  ];
+  const viewBar = document.createElement('div');
+  viewBar.className = 'views3d';
+  for (const [name, title, d] of VIEWS) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.title = title;
+    b.addEventListener('click', () => frame(lastDoc, new THREE.Vector3(...d)));
+    viewBar.appendChild(b);
+  }
+  container.appendChild(viewBar);
+  // 더블클릭: 지금 보는 방향 그대로 전체 보기
+  renderer.domElement.addEventListener('dblclick', () => frame(lastDoc, camera.position.clone().sub(controls.target)));
+  // 돌리기 시작할 때 포인터 아래 모델 면의 깊이로 회전 중심을 옮김 (보는 방향은 그대로라 화면이 튀지 않음)
+  const ray = new THREE.Raycaster();
+  renderer.domElement.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0 || !model.children.length) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObject(model, true)[0];
+    if (!hit) return;
+    const fwd = controls.target.clone().sub(camera.position).normalize();
+    const depth = hit.point.clone().sub(camera.position).dot(fwd);
+    if (depth > camera.near) controls.target.copy(camera.position).addScaledVector(fwd, depth);
+  });
+
   const ro = new ResizeObserver(resize);
   ro.observe(container);
   resize();
@@ -165,6 +205,8 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
 
   const loop = () => {
     controls.update();
+    head.position.copy(camera.position);
+    head.target.position.copy(controls.target);
     renderer.render(scene, camera);
     raf = requestAnimationFrame(loop);
   };
@@ -183,6 +225,7 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
       renderer.dispose();
       renderer.domElement.remove();
       flatBox.remove();
+      viewBar.remove();
     },
   };
 }
