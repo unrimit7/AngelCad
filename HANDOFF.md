@@ -179,3 +179,6 @@
 - parseDXF 결과 `blocks`: '*' 로 시작하지 않는 블록 정의를 기준점 0,0 블록 좌표로. 우리가 내보낸 DXF 는 한글 블록 이름이 BLOCK_n 으로 바뀌어 있음
 - 테스트: `node scripts/e2e-blocks.mjs` (두 브라우저 사이 내보내기/가져오기, .mycad 열기, DXF 블록 저장)
 - 남은 것: 블록 편집기(분해 없이 고치기), 배율, 속성(ATTRIB), DXF 불러올 때 블록으로 되살리기, 블록 미리보기 그림
+
+## 다른 프로젝트용 파일 생성 지침 (2026-12-18)
+- `docs/ANGELCAD_FILE_GUIDE.md`: 이 저장소 없이 모양 설명만으로 .mycad 를 만들게 하는 지침 (Claude 스킬 형식 frontmatter, name: angelcad-file). 형식이나 도형 필드를 바꾸면 이 문서도 같이 고칠 것
