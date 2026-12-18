@@ -15,6 +15,8 @@ interface Base {
   solidOp?: 'cut';
   /** 회전체 각도(°). 있으면 돌출 대신 axis 를 축으로 회전 */
   revolve?: number;
+  /** 360° 보다 작은 회전체가 바닥면에서 아래로 돌아가면 true (기본은 위로) */
+  revolveDown?: true;
   /** 회전 축 (도면 위 두 점). 없으면 도형 왼쪽 끝 세로선 */
   axis?: { a: Pt; b: Pt };
   /** 돌출 윗면/아랫면 모서리 크기(mm). 둥글게면 반지름, 모따기면 길이 */

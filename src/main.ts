@@ -1381,6 +1381,7 @@ function renderProps() {
     field('종류', `<select data-k="solidOp">${opt('', '합치기 (살)', s0.solidOp !== 'cut')}${opt('cut', '빼기 (구멍, 홈)', s0.solidOp === 'cut')}</select>`);
     if (rev) {
       num('revolve', '회전 각도(°)', s0.revolve ?? 360);
+      if ((s0.revolve ?? 360) < 360) field('회전 방향', `<select data-k="revolveDown">${opt('', '바닥에서 위로', !s0.revolveDown)}${opt('down', '바닥에서 아래로', !!s0.revolveDown)}</select>`);
       field('회전 축', `<span class="muted">${s0.axis ? '지정한 선' : '도형 왼쪽 세로선'}</span>`);
       if (sel.some((e) => e.type === 'line')) fields.push(`<div class="sec"><button data-act="axis-from-line">선택한 선을 회전 축으로</button></div>`);
       else fields.push(`<div class="field"><span class="muted">축을 바꾸려면 도형과 선을 함께 선택하세요</span></div>`);
@@ -1482,13 +1483,16 @@ function applyProp(key: string, input: HTMLInputElement) {
       });
       return;
     }
-    if (key === 'solidKind' || key === 'solidOp' || key === 'revolve') {
+    if (key === 'solidKind' || key === 'solidOp' || key === 'revolve' || key === 'revolveDown') {
       const line = sel.find((e) => e.type === 'line');
       for (const e of sel) {
         if (!isClosedShape(e)) continue;
         if (key === 'solidOp') {
           if (input.value === 'cut') e.solidOp = 'cut';
           else delete e.solidOp;
+        } else if (key === 'revolveDown') {
+          if (input.value === 'down') e.revolveDown = true;
+          else delete e.revolveDown;
         } else if (key === 'revolve') {
           if (!isNaN(v)) e.revolve = Math.min(360, Math.max(1, v));
         } else if (input.value === 'revolve') {
@@ -1496,6 +1500,7 @@ function applyProp(key: string, input: HTMLInputElement) {
           if (line?.type === 'line') e.axis = { a: { ...line.a }, b: { ...line.b } };
         } else {
           delete e.revolve;
+          delete e.revolveDown;
           delete e.axis;
         }
       }

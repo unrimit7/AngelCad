@@ -82,8 +82,13 @@ function solidOf(M: ManifoldToplevel, e: Entity, trash: { delete(): void }[], wa
     const cs = new M.CrossSection([prof]);
     trash.push(cs);
     const rmax = Math.max(...prof.map((p) => p[0]));
-    const local = M.Manifold.revolve(cs, circleSegments(rmax), Math.min(360, e.revolve!));
+    let local = M.Manifold.revolve(cs, circleSegments(rmax), Math.min(360, e.revolve!));
     trash.push(local);
+    // 회전 방향: 기본은 바닥면에서 위(+z)로, revolveDown 이면 아래로 (회전체 y 를 뒤집음)
+    if (e.revolveDown) {
+      local = local.mirror([0, 1, 0]);
+      trash.push(local);
+    }
     // 회전체의 x → n, y → 위(z), z(축) → u
     const m: Mat4 = [n.x, n.y, 0, 0, 0, 0, 1, 0, u.x, u.y, 0, 0, ax.a.x, ax.a.y, z0, 1];
     return local.transform(m);

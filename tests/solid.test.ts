@@ -63,6 +63,18 @@ describe('3D 솔리드', () => {
     expect(isWatertight(r.mesh)).toBe(true);
   });
 
+  it('회전체: 반 바퀴는 기본 위로, revolveDown 이면 아래로', () => {
+    const prof: Entity = { id: 'r', type: 'rect', a: { x: 0, y: 0 }, b: { x: 10, y: 30 }, revolve: 180, axis: { a: { x: 0, y: 0 }, b: { x: 0, y: 30 } } };
+    const up = buildSolid(M, docOf(prof))!;
+    expect(up.box.min[2]).toBeCloseTo(0, 5);
+    expect(up.box.max[2]).toBeCloseTo(10, 1);
+    const down = buildSolid(M, docOf({ ...prof, revolveDown: true }))!;
+    expect(down.box.max[2]).toBeCloseTo(0, 5);
+    expect(down.box.min[2]).toBeCloseTo(-10, 1);
+    expect(down.volume).toBeCloseTo(up.volume, 3);
+    expect(isWatertight(down.mesh)).toBe(true);
+  });
+
   it('회전체: 축 없으면 왼쪽 끝 세로선, 축에서 떨어진 사각형은 링', () => {
     const ring: Entity = { id: 'r', type: 'rect', a: { x: 5, y: 0 }, b: { x: 10, y: 4 }, revolve: 360, axis: { a: { x: 0, y: 0 }, b: { x: 0, y: 1 } } };
     const v = buildSolid(M, docOf(ring))!.volume;
