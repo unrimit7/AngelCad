@@ -5,9 +5,10 @@ import {
 } from './model';
 import {
   boxSelect, dist, docBBox, entityPrims, findSnap, nearestSnap, orthoSnap, fmt, hitTest, mid, ortho, parseCoord,
-  snapToGrid, sub, translateEntity, type BBox, type Prim, type SnapPt,
+  snapToGrid, sub, translateEntity, dimValue, devTexts, type BBox, type Prim, type SnapPt,
 } from './geom';
 import { GSYMS } from './gtol';
+import { fitDeviations } from './iso286';
 import {
   arc3, arcCSE, asPolyline, explodeEntity, extendEntity, filletAll, filletLines, filletVertex, joinEntities, mirror, offsetEntity,
   pickOn, rotation, sharedVertex, transformEntity, trimEntity, type Xform,
@@ -1228,12 +1229,15 @@ function renderProps() {
     const mode = eff?.mode ?? 'none';
     fields.push(`<div class="sec"><h4>공차</h4></div>`);
     field('종류', `<select data-k="tolMode">${opt('', `기본 따름 (${TOL_MODES[doc.dimStyle.tol?.mode ?? 'none']})`, !own)}${(Object.keys(TOL_MODES) as DimTol['mode'][]).map((m) => opt(m, TOL_MODES[m], own?.mode === m)).join('')}</select>`);
-    if (mode === 'sym') num('tolUpper', '공차 ±', Math.abs(eff?.upper ?? 0));
+    // 끼워맞춤 기호를 표에서 찾으면 편차는 자동 (읽기 전용)
+    const auto = eff?.fit ? fitDeviations(eff.fit, dimValue(first)) : null;
+    if (mode === 'sym') num('tolUpper', '공차 ±', Math.abs(auto?.upper ?? eff?.upper ?? 0), !!auto);
     if (mode === 'dev' || mode === 'limits') {
-      num('tolUpper', '위 편차', eff?.upper ?? 0);
-      num('tolLower', '아래 편차', eff?.lower ?? 0);
+      num('tolUpper', '위 편차', auto?.upper ?? eff?.upper ?? 0, !!auto);
+      num('tolLower', '아래 편차', auto?.lower ?? eff?.lower ?? 0, !!auto);
     }
-    if (mode !== 'limits') field('끼워맞춤', `<input data-k="tolFit" placeholder="예: H7, g6" value="${escHtml(eff?.fit ?? '')}"/>`);
+    field('끼워맞춤', `<input data-k="tolFit" placeholder="예: H7, g6" value="${escHtml(eff?.fit ?? '')}"/>`);
+    if (eff?.fit) fields.push(`<div class="field"><label></label><span class="muted">${auto ? `ISO 286 표: ${devTexts(auto.upper, auto.lower, 3).join(' / ')}` : '표에 없는 기호라 편차는 직접 입력'}</span></div>`);
   }
   fields.push(`<div class="sec"><h4>속성</h4></div>`);
   field('레이어', `<select data-k="layer">${doc.layers.map((l) => opt(l.name, l.name, l.name === (first.layer ?? '0'))).join('')}</select>`);
@@ -1309,6 +1313,8 @@ function applyProp(key: string, input: HTMLInputElement) {
         else if (key === 'tolFit') {
           if (input.value.trim()) t.fit = input.value.trim();
           else delete t.fit;
+          // 표에서 편차를 찾으면 '없음'은 위/아래 편차로 바꿔 바로 보이게
+          if (t.fit && t.mode === 'none' && fitDeviations(t.fit, dimValue(e))) t.mode = 'dev';
         } else if (!isNaN(v)) t[key === 'tolUpper' ? 'upper' : 'lower'] = t.mode === 'sym' ? Math.abs(v) : v;
         e.tol = t;
       }

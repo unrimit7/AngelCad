@@ -1,6 +1,7 @@
 import { baselineShift, isVisible, textWidth, type TextAlign, type TextVAlign, type CadDoc, type DimEnt, type DimStyle, type DimTol, type Entity, type Pt, type RadDimEnt } from './model';
 
 import { gtolPrims } from './gtol';
+import { fitDeviations } from './iso286';
 import { add, dist, dot, len, mid, mul, norm, perp, polar, sub } from './vec';
 import { curveEnd, curveParam, curvePoint, curveStart, curvesOf, intersectParams, intersectPoints, isLoop, tessellate, type Curve } from './curve';
 export * from './vec';
@@ -100,6 +101,12 @@ function readable(angle: number): number {
   return a;
 }
 
+/** 치수 값 (선형은 잰 길이, 반지름/지름 치수는 R 또는 Ø 값) */
+export function dimValue(d: DimEnt | RadDimEnt): number {
+  if (d.type === 'rdim') return d.kind === 'radius' ? d.r : d.r * 2;
+  return linearDimValue(d);
+}
+
 export function linearDimPrims(d: DimEnt, st: DimStyle): Prim[] {
   let p1: Pt, p2: Pt; // 치수선 양 끝
   if (d.kind === 'horizontal') {
@@ -175,7 +182,9 @@ export function limitTexts(value: number, upper: number, lower: number, st: DimS
 export function dimLabelPrims(c: Pt, ang: number, value: number, prefix: string, st: DimStyle, tol?: DimTol): Prim[] {
   const size = st.textSize, ts = size * TOL_FAC;
   const mode = tol?.mode ?? 'none';
-  const up = tol?.upper ?? 0, lo = tol?.lower ?? 0;
+  // 끼워맞춤 기호를 아는 경우 편차는 ISO 286 표에서 (치수가 바뀌어도 따라감)
+  const auto = tol?.fit ? fitDeviations(tol.fit, Math.abs(value)) : null;
+  const up = auto?.upper ?? tol?.upper ?? 0, lo = auto?.lower ?? tol?.lower ?? 0;
   let main = prefix + fmt(value, st.precision) + (tol?.fit?.trim() ?? '');
   let stack: [string, string] | null = null;
   if (mode === 'sym') main += '±' + fmt(Math.abs(up), st.tolPrecision);

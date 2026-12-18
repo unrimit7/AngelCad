@@ -61,6 +61,15 @@ try {
   await click(140, 30);
   const rd = await page.evaluate(() => window.__mycad.doc.entities.at(-1));
   if (rd.type !== 'rdim' || rd.r !== 15) fail('지름 치수');
+  // 끼워맞춤 기호: Ø30 g6 → ISO 286 표의 편차가 자동으로
+  await page.keyboard.press('Escape');
+  await click(120, 20);
+  await page.fill('#props input[data-k="tolFit"]', 'g6');
+  await page.locator('#props input[data-k="tolFit"]').dispatchEvent('change');
+  const fitTol = await page.evaluate(() => window.__mycad.doc.entities.at(-1).tol);
+  const fitNote = await page.locator('#props').innerText();
+  if (fitTol?.mode !== 'dev' || fitTol.fit !== 'g6' || !fitNote.includes('-0.007 / -0.020')) fail('끼워맞춤 ' + JSON.stringify(fitTol));
+  console.log('끼워맞춤', fitTol.fit, '-0.007 / -0.020');
 
   // 선택 후 높이 입력
   await page.keyboard.press('Escape');

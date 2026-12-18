@@ -11,7 +11,7 @@
 ## 현재 상태 (초안 v0.1)
 - 스택: Vite 8 + TypeScript (프레임워크 없음), three.js(3D 만, 동적 import), vite-plugin-pwa
 - 빌드 크기: 2D 본체 JS 약 34KB, 3D 청크 약 590KB(3D 열 때만 로드)
-- 테스트: `npm test` 153개 통과 (2026-12-18 기준), `scripts/e2e.mjs` 브라우저 시나리오 통과 (그리기, 스냅 치수, 높이 입력, 3D 분할, 4종 내보내기, 자동 저장 복원, 편집 명령, 레이어, 그립, 치수 연동, DXF 불러오기)
+- 테스트: `npm test` 159개 통과 (2026-12-18 기준), `scripts/e2e.mjs` 브라우저 시나리오 통과 (그리기, 스냅 치수, 높이 입력, 3D 분할, 4종 내보내기, 자동 저장 복원, 편집 명령, 레이어, 그립, 치수 연동, DXF 불러오기)
 - 배포: 배포 설정은 루트의 `github-pages-deploy.yml` 에 있음 (원격 도구로는 `.github` 폴더에 쓸 수 없어서). 저장소 만들 때 `.github/workflows/deploy.yml` 로 옮길 것. main push 시 GitHub Pages 배포. **GitHub 저장소는 아직 없음**.
 - PC(D:\Tool\MyCAD)에는 파일만 복사됨. `npm install`, git init 은 아직 안 함.
 
@@ -148,4 +148,5 @@
 - 기하공차: 새 도형 `gtol` (kind frame/datum). frame 은 p 가 틀 왼쪽 가운데, sym(14가지), tol 글자, dia(Ø), mod(M/L), datums. datum 은 p 가 글자 상자 가운데, label. tip 은 지시선 끝 (틀은 화살표, 데이텀은 밑변이 면 위인 검은 삼각형). 항상 가로 (회전/대칭은 위치만)
 - 명령 TOL/TOLERANCE, DATUM: 가리킬 곳 클릭 → 놓을 곳 클릭 (Enter 는 지시선 없이). 놓으면 선택돼 속성창에서 기호·공차·데이텀을 고침. 마지막 틀 내용은 다음 틀 기본값. 데이텀 글자는 안 쓴 다음 글자
 - 내보내기: 모두 Prim 이라 SVG/PDF/DXF 에 선과 글자로 나감 (DXF 의 TOLERANCE 엔티티는 아님). DXF 불러오기의 TOLERANCE 는 아직 못 읽음
-- 남은 것: ISO 286 표로 끼워맞춤 기호(H7 등)에서 편차 자동 계산, 복합 틀(두 줄), 지시선 꺾기, DXF TOLERANCE 읽기/쓰기
+- 끼워맞춤 자동 편차 (2026-12-18, src/iso286.ts): `fitDeviations(fit, size)` 가 IT1~18 표와 기초 편차 표(0~500mm, 구멍 A~H/JS/K/M/N/P~U, 축 a~h/js/j5~7/k/m/n/p~u)로 위/아래 편차(mm). geom.ts `dimLabelPrims` 가 그릴 때마다 계산해서 치수 길이가 바뀌어도 따라감 (표에 있으면 저장된 upper/lower 보다 우선). 속성창에서 끼워맞춤을 넣으면 '없음'은 '위/아래 편차'로 바뀌고 편차 칸은 읽기 전용, 아래에 'ISO 286 표: +0.021 / 0' 표시. 한계 치수 모드에서도 씀. H7/g6 같은 조합 표기, 구멍 J, 축 v~zc, 500mm 초과는 안 됨 (편차 직접 입력)
+- 남은 것: 복합 틀(두 줄), 지시선 꺾기, DXF TOLERANCE 읽기/쓰기
