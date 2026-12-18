@@ -13,7 +13,7 @@ import { chamferText, closestOnSeg, nearestEdge, threadText } from './callout';
 import { docBlocks, loadLibrary, makeBlock, newInsert, nextBlockName, putLibrary, saveLibrary, type BlockDef } from './blocks';
 import {
   arc3, arcCSE, asPolyline, explodeEntity, extendEntity, filletAll, filletLines, filletVertex, joinEntities, mirror, offsetEntity,
-  pickOn, rotation, sharedVertex, transformEntity, trimEntity, type Xform,
+  baseElevation, pickOn, rotation, setBaseElevation, sharedVertex, transformEntity, trimEntity, type Xform,
 } from './edit';
 import { hangulToKeys } from './hangul';
 import { gripsOf, moveGrip } from './grip';
@@ -1404,7 +1404,8 @@ function renderProps() {
       num('edgeTop', '윗면 모서리', s0.edgeTop ?? 0);
       num('edgeBottom', '아랫면 모서리', s0.edgeBottom ?? 0);
     }
-    num('elevation', '바닥 Z', s0.elevation ?? 0);
+    num('elevation', '바닥 Z', baseElevation(solids));
+    if (solids.some((e) => (e.elevation ?? 0) !== (s0.elevation ?? 0))) fields.push(`<div class="field"><span class="muted wide">바닥 Z: 고른 살(합치기) 도형 중 가장 낮은 값. 바꾸면 모두 같은 만큼 올라가거나 내려가요 (서로 높이 차는 그대로)</span></div>`);
     num('tilt', '기울기(°)', s0.tilt ?? 0);
     if (s0.tilt) {
       num('tiltDir', '기울 방향(°)', s0.tiltDir ?? 0);
@@ -1564,9 +1565,14 @@ function applyProp(key: string, input: HTMLInputElement) {
       }
       return;
     }
-    if (key === 'height' || key === 'elevation') {
+    if (key === 'elevation') {
       if (isNaN(v)) return;
-      for (const e of sel) if (isClosedShape(e)) e[key] = key === 'height' ? Math.max(0, v) : v;
+      setBaseElevation(sel.filter(isClosedShape), v);
+      return;
+    }
+    if (key === 'height') {
+      if (isNaN(v)) return;
+      for (const e of sel) if (isClosedShape(e)) e.height = Math.max(0, v);
       return;
     }
     const e = sel[0];

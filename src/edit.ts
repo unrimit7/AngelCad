@@ -526,3 +526,16 @@ export function sharedVertex(e: PolylineEnt, s1: number, s2: number): number | n
 }
 
 export { curveDist };
+
+/** 여러 3D 도형의 바닥 Z: 합치기(살) 도형 중 가장 낮은 값 (살이 없으면 빼기 도형 중) */
+export function baseElevation(es: Entity[]): number {
+  const body = es.filter((e) => e.solidOp !== 'cut');
+  const use = body.length ? body : es;
+  return use.length ? Math.min(...use.map((e) => e.elevation ?? 0)) : 0;
+}
+
+/** 바닥 Z 를 v 로: 가장 낮은 도형이 v 가 되도록 모두 같은 만큼 옮김 (도형끼리 높이 차는 그대로) */
+export function setBaseElevation(es: Entity[], v: number): void {
+  const d = v - baseElevation(es);
+  for (const e of es) e.elevation = (e.elevation ?? 0) + d;
+}

@@ -1,7 +1,7 @@
 // 수정 명령(자르기, 연장, 간격띄우기, 모깎기, 회전, 대칭, 분해, 결합) 계산 테스트
 import { describe, expect, it } from 'vitest';
 import {
-  arc3, explodeEntity, extendEntity, filletAll, filletLines, joinEntities, mirror, offsetEntity, rotation, transformEntity, trimEntity,
+  arc3, baseElevation, setBaseElevation, explodeEntity, extendEntity, filletAll, filletLines, joinEntities, mirror, offsetEntity, rotation, transformEntity, trimEntity,
 } from '../src/edit';
 import { curvesOf } from '../src/curve';
 import { findSnap, shapePts } from '../src/geom';
@@ -234,5 +234,28 @@ describe('기울인 솔리드 회전/대칭', () => {
     const e = { id: 'r', type: 'rect', a: { x: 0, y: 0 }, b: { x: 10, y: 10 }, height: 5, tilt: 20, tiltDir: 0 } as const;
     expect((transformEntity({ ...e }, rotation({ x: 0, y: 0 }, Math.PI / 2)) as { tiltDir?: number }).tiltDir).toBeCloseTo(90, 6);
     expect((transformEntity({ ...e, tiltDir: 30 }, mirror({ x: 0, y: 0 }, { x: 0, y: 1 })) as { tiltDir?: number }).tiltDir).toBeCloseTo(150, 6);
+  });
+});
+
+describe('바닥 Z 함께 옮기기', () => {
+  it('여러 도형의 바닥 Z 를 바꾸면 높이 차를 유지한 채 같은 만큼 이동', () => {
+    const es: Entity[] = [
+      { id: 'a', type: 'rect', a: { x: 0, y: 0 }, b: { x: 10, y: 10 }, height: 30 },
+      { id: 'b', type: 'rect', a: { x: 1, y: 1 }, b: { x: 9, y: 9 }, height: 40, elevation: 3, solidOp: 'cut' },
+    ];
+    expect(baseElevation(es)).toBe(0);
+    setBaseElevation(es, 53);
+    expect(es.map((e) => e.elevation)).toEqual([53, 56]);
+    expect(baseElevation(es)).toBe(53);
+  });
+
+  it('바닥 Z 는 빼기 도형(아래로 튀어나온 구멍)이 아니라 살 기준', () => {
+    const es: Entity[] = [
+      { id: 'a', type: 'rect', a: { x: 0, y: 0 }, b: { x: 10, y: 10 }, height: 30 },
+      { id: 'h', type: 'circle', c: { x: 5, y: 5 }, r: 2, height: 10, elevation: -1, solidOp: 'cut' },
+    ];
+    expect(baseElevation(es)).toBe(0);
+    setBaseElevation(es, 53);
+    expect(es.map((e) => e.elevation)).toEqual([53, 52]);
   });
 });
