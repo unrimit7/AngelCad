@@ -446,6 +446,29 @@ try {
   if (!px0.every((x) => px1.some((y) => Math.abs(y - x - 1000) < 1e-6))) fail('기준점 복사 위치 ' + JSON.stringify([px0, px1]));
   console.log('기준점 복사', px0.length);
 
+  // ---- 모따기(C1), 나사(M6), 표면 거칠기 ----
+  await page.keyboard.press('Escape');
+  await type('l'); await type('2000,0'); await type('2001,1'); await page.keyboard.press('Escape');
+  await type('c'); await type('2020,0'); await type('2.5');
+  await type('z');
+  await type('dch');
+  await click(2000.5, 0.5);
+  await click(1995, 8);
+  const ch = (await ents()).at(-1);
+  if (ch.kind !== 'note' || ch.text !== 'C1') fail('모따기 표기 ' + JSON.stringify(ch));
+  await type('dth');
+  await click(2022.5, 0);
+  await click(2030, 8);
+  const th = (await ents()).at(-1);
+  if (th.kind !== 'note' || th.text !== 'M6') fail('나사 표기 ' + JSON.stringify(th));
+  await type('rough');
+  await type('2010,-5');
+  await page.keyboard.press('Enter');
+  const rg = (await ents()).at(-1);
+  if (rg.kind !== 'rough' || rg.tip) fail('표면 거칠기 ' + JSON.stringify(rg));
+  await page.screenshot({ path: 'scripts/shot-callout.png' });
+  console.log('모따기/나사/거칠기', ch.text, th.text, rg.text);
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {

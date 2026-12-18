@@ -234,7 +234,8 @@ export type GSym =
  *  tip 은 지시선 끝 (틀은 화살표, 데이텀은 검은 삼각형) */
 export interface GTolEnt extends Base {
   type: 'gtol';
-  kind: 'frame' | 'datum';
+  /** frame 기하공차 틀, datum 데이텀 기호, rough 표면 거칠기 기호, note 지시선 글자 (모따기 C1, 나사 M6 등) */
+  kind: 'frame' | 'datum' | 'rough' | 'note';
   p: Pt;
   tip?: Pt;
   sym?: GSym;
@@ -248,6 +249,10 @@ export interface GTolEnt extends Base {
   datums?: string[];
   /** 데이텀 기호의 글자 */
   label?: string;
+  /** 표면 거칠기의 가공 방법: any 가공 무관(√), remove 제거 가공(막대), keep 제거 금지(원) */
+  rough?: 'any' | 'remove' | 'keep';
+  /** 표면 거칠기 값(예: Ra 1.6) 또는 지시선 글자 */
+  text?: string;
   /** 글자 크기. 없으면 치수 설정 값 */
   textSize?: number;
 }

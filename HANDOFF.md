@@ -11,7 +11,7 @@
 ## 현재 상태 (초안 v0.1)
 - 스택: Vite 8 + TypeScript (프레임워크 없음), three.js(3D 만, 동적 import), vite-plugin-pwa
 - 빌드 크기: 2D 본체 JS 약 34KB, 3D 청크 약 590KB(3D 열 때만 로드)
-- 테스트: `npm test` 160개 통과 (2026-12-18 기준), `scripts/e2e.mjs` 브라우저 시나리오 통과 (그리기, 스냅 치수, 높이 입력, 3D 분할, 4종 내보내기, 자동 저장 복원, 편집 명령, 레이어, 그립, 치수 연동, DXF 불러오기)
+- 테스트: `npm test` 166개 통과 (2026-12-18 기준), `scripts/e2e.mjs` 브라우저 시나리오 통과 (그리기, 스냅 치수, 높이 입력, 3D 분할, 4종 내보내기, 자동 저장 복원, 편집 명령, 레이어, 그립, 치수 연동, DXF 불러오기)
 - 배포: 배포 설정은 루트의 `github-pages-deploy.yml` 에 있음 (원격 도구로는 `.github` 폴더에 쓸 수 없어서). 저장소 만들 때 `.github/workflows/deploy.yml` 로 옮길 것. main push 시 GitHub Pages 배포. **GitHub 저장소는 아직 없음**.
 - PC(D:\Tool\MyCAD)에는 파일만 복사됨. `npm install`, git init 은 아직 안 함.
 
@@ -152,3 +152,11 @@
 - 내보내기: 모두 Prim 이라 SVG/PDF/DXF 에 선과 글자로 나감 (DXF 의 TOLERANCE 엔티티는 아님). DXF 불러오기의 TOLERANCE 는 아직 못 읽음
 - 끼워맞춤 자동 편차 (2026-12-18, src/iso286.ts): `fitDeviations(fit, size)` 가 IT1~18 표와 기초 편차 표(0~500mm, 구멍 A~H/JS/K/M/N/P~U, 축 a~h/js/j5~7/k/m/n/p~u)로 위/아래 편차(mm). geom.ts `dimLabelPrims` 가 그릴 때마다 계산해서 치수 길이가 바뀌어도 따라감 (표에 있으면 저장된 upper/lower 보다 우선). 속성창에서 끼워맞춤을 넣으면 '없음'은 '위/아래 편차'로 바뀌고 편차 칸은 읽기 전용, 아래에 'ISO 286 표: +0.021 / 0' 표시. 한계 치수 모드에서도 씀. H7/g6 같은 조합 표기, 구멍 J, 축 v~zc, 500mm 초과는 안 됨 (편차 직접 입력)
 - 남은 것: 복합 틀(두 줄), 지시선 꺾기, DXF TOLERANCE 읽기/쓰기
+
+## 표면 거칠기, 모따기·나사 표기, 지시선 글자 (2026-12-18)
+- gtol 도형의 kind 를 늘림: `rough`(표면 거칠기), `note`(지시선 글자). 이동/그립/분해/내보내기는 기하공차와 같은 길(gtolPrims)
+- rough: p 는 V 꼭짓점(면에 닿는 곳), 짧은 다리 1.4h, 긴 다리 3h (ISO 1302). `rough` any(√)/remove(막대)/keep(원), `text` 값(Ra 1.6)은 긴 다리 끝 가로선 아래. 지시선이 있으면 p→tip 화살표. 마지막 값은 다음 기호 기본값(lastRough)
+- note: tip(화살표) → p(꺾는 점) → 가로선 위 `text`. 글자는 tip 반대쪽으로
+- 명령: ROUGH 거칠기, LE/LEADER/QLEADER 지시선 글자(기본 '주석'), DCH/CHAMFERDIM 모따기, DTH/THREAD 나사. 모두 가리킬 곳 → 놓을 곳 (Enter 는 지시선 없이). 놓으면 선택돼 속성창에서 글자 고침
+- src/callout.ts: `chamferText`(45° 면 C1, 아니면 1×2), `threadText(d, arc)` 미터 보통 나사 표(M1.6~M48). 원은 탭 드릴 지름을 먼저(Ø5→M6), 호(3/4 나사산 선)는 호칭 지름을 먼저(Ø6→M6). 표에 없으면 M+지름. 모따기는 선, 사각형, 연속선의 곧은 구간
+- 남은 것: 나사 깊이·개수 자동(4-M6 깊이 10 은 직접 입력), 거칠기 기호를 면 방향으로 돌리기(지금은 늘 위로), 지시선 꺾는 점 여러 개

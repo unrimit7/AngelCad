@@ -91,8 +91,47 @@ function leaderFrom(box: { x0: number; x1: number; y0: number; y1: number }, tip
   return cands.reduce((a, b) => (dist(a, tip) <= dist(b, tip) ? a : b));
 }
 
+/** 표면 거칠기 기호 (ISO 1302): p 는 V 꼭짓점(면에 닿는 곳). 짧은 다리 높이 1.4h, 긴 다리 3h */
+function roughPrims(e: GTolEnt, size: number): Prim[] {
+  const r3 = Math.sqrt(3);
+  const h1 = size * 1.4, h2 = size * 3;
+  const P = (x: number, y: number): Pt => ({ x: e.p.x + x, y: e.p.y + y });
+  const out: Prim[] = [
+    { kind: 'seg', a: P(0, 0), b: P(-h1 / r3, h1) },
+    { kind: 'seg', a: P(0, 0), b: P(h2 / r3, h2) },
+  ];
+  if (e.rough === 'remove') out.push({ kind: 'seg', a: P(-h1 / r3, h1), b: P(h1 / r3, h1) });
+  if (e.rough === 'keep') out.push({ kind: 'circle', c: P(0, (h1 * 2) / 3), r: h1 / 3 });
+  const t = e.text?.trim();
+  if (t) {
+    // 값은 긴 다리 끝의 가로선 아래
+    const x0 = (h2 - size * 0.3) / r3 + size * 0.4;
+    out.push(
+      { kind: 'seg', a: P(h2 / r3, h2), b: P(x0 + textWidth(t, size) + size * 0.3, h2) },
+      { kind: 'text', p: P(x0, h2 - size * 1.3), text: t, size, angle: 0, align: 'left' },
+    );
+  }
+  if (e.tip && dist(e.tip, e.p) > 1e-9) out.push({ kind: 'seg', a: e.p, b: e.tip }, arrowHead(e.tip, norm(sub(e.tip, e.p)), size * 0.9));
+  return out;
+}
+
+/** 지시선 글자: tip(화살표) → p(꺾는 점) → 가로선 위에 글자. 글자는 tip 반대쪽으로 */
+function notePrims(e: GTolEnt, size: number): Prim[] {
+  const t = e.text?.trim() || '?';
+  const w = textWidth(t, size) + size * 0.6;
+  const dir = e.tip && e.tip.x > e.p.x + 1e-9 ? -1 : 1;
+  const out: Prim[] = [
+    { kind: 'seg', a: e.p, b: { x: e.p.x + dir * w, y: e.p.y } },
+    { kind: 'text', p: { x: e.p.x + dir * size * 0.3, y: e.p.y + size * 0.35 }, text: t, size, angle: 0, align: dir > 0 ? 'left' : 'right' },
+  ];
+  if (e.tip && dist(e.tip, e.p) > 1e-9) out.push({ kind: 'seg', a: e.p, b: e.tip }, arrowHead(e.tip, norm(sub(e.tip, e.p)), size * 0.9));
+  return out;
+}
+
 /** 기하공차 도형을 그리기 요소로. size 는 글자 높이 */
 export function gtolPrims(e: GTolEnt, size: number): Prim[] {
+  if (e.kind === 'rough') return roughPrims(e, size);
+  if (e.kind === 'note') return notePrims(e, size);
   const h = size * 2; // 칸 높이
   const out: Prim[] = [];
   const text = (x: number, y: number, t: string): Prim => ({ kind: 'text', p: { x, y }, text: t, size, angle: 0, align: 'center', valign: 'middle' });
