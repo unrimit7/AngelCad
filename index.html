@@ -185,7 +185,9 @@
     <dialog id="blockDlg">
       <h3>블록 넣기</h3>
       <table id="blockTable"><tbody id="blockList"></tbody></table>
-      <div class="row"><button data-kact="close">닫기</button></div>
+      <p class="muted">블록 모음은 이 브라우저에만 저장돼요. 다른 PC 로 옮기려면 '모음 내보내기' 파일을 그쪽에서 '파일에서 가져오기' 하세요. .mycad, DXF, DWG 의 블록도 가져올 수 있어요.</p>
+      <div class="row between"><span><button data-kact="import">파일에서 가져오기</button> <button data-kact="export">모음 내보내기</button> <button data-kact="saveall" id="blockSaveAll" hidden>모두 모음에 저장</button></span><button data-kact="close">닫기</button></div>
+      <input type="file" id="blockFile" accept=".json,.mycad,.dxf,.dwg" hidden />
     </dialog>
     <dialog id="bomDlg">
       <h3>부품표</h3>

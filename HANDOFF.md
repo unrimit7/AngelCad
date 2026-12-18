@@ -11,7 +11,7 @@
 ## 현재 상태 (초안 v0.1)
 - 스택: Vite 8 + TypeScript (프레임워크 없음), three.js(3D 만, 동적 import), vite-plugin-pwa
 - 빌드 크기: 2D 본체 JS 약 34KB, 3D 청크 약 590KB(3D 열 때만 로드)
-- 테스트: `npm test` 172개 통과 (2026-12-18 기준), `scripts/e2e.mjs` 브라우저 시나리오 통과 (그리기, 스냅 치수, 높이 입력, 3D 분할, 4종 내보내기, 자동 저장 복원, 편집 명령, 레이어, 그립, 치수 연동, DXF 불러오기)
+- 테스트: `npm test` 188개 통과 (2026-12-18 기준), `scripts/e2e.mjs` 브라우저 시나리오 통과 (그리기, 스냅 치수, 높이 입력, 3D 분할, 4종 내보내기, 자동 저장 복원, 편집 명령, 레이어, 그립, 치수 연동, DXF 불러오기)
 - 배포: 배포 설정은 루트의 `github-pages-deploy.yml` 에 있음 (원격 도구로는 `.github` 폴더에 쓸 수 없어서). 저장소 만들 때 `.github/workflows/deploy.yml` 로 옮길 것. main push 시 GitHub Pages 배포. **GitHub 저장소는 아직 없음**.
 - PC(D:\Tool\MyCAD)에는 파일만 복사됨. `npm install`, git init 은 아직 안 함.
 
@@ -174,4 +174,7 @@
 - B/BLOCK: 고르기 → 기준점 → 이름(prompt). 고른 도형이 삽입 하나로 바뀌고, 같은 이름이 있으면 물어보고 모두 새 모양으로. localStorage `angelcad.blocks` 블록 모음에도 저장
 - I/INSERT 또는 왼쪽 '블록 넣기': #blockDlg 에 이 도면 블록 + 저장된 블록, '넣기' → 'insertblk' 도구로 클릭/좌표 입력. '모음에서 빼기'
 - 속성창: X, Y, 각도. DXF: BLOCKS 섹션(이름이 영문/숫자가 아니면 BLOCK_n) + INSERT(대칭은 x 배율 -1). 다시 불러오면 dxf.ts 가 INSERT 를 풀어서 보통 도형으로
+- 다른 PC 로 옮기기 (2026-12-18): .mycad 는 삽입마다 정의를 들고 있어 블록이 파일에 들어 있음. .mycad 를 열면 그 블록 중 모음에 없는 이름을 자동으로 모음에 추가 (mergeLibrary, 같은 이름은 그대로). 블록 넣기 창 '모음 내보내기' → `AngelCAD-블록모음.json` ({format:'angelcad-blocks', version:1, blocks}), '파일에서 가져오기'(#blockFile): 모음 파일은 바로 합치기(같은 이름은 물어보고 바꿈), .mycad/DXF/DWG 는 블록을 목록에 '파일 이름' 출처로 보여 주고 행별 '모음에 저장' / '모두 모음에 저장'. DXF 를 열 때도 그 블록이 이 목록에 들어감 (자동 저장은 안 함: 캐드 도면은 블록이 수백 개라 localStorage 5MB 가 참)
+- parseDXF 결과 `blocks`: '*' 로 시작하지 않는 블록 정의를 기준점 0,0 블록 좌표로. 우리가 내보낸 DXF 는 한글 블록 이름이 BLOCK_n 으로 바뀌어 있음
+- 테스트: `node scripts/e2e-blocks.mjs` (두 브라우저 사이 내보내기/가져오기, .mycad 열기, DXF 블록 저장)
 - 남은 것: 블록 편집기(분해 없이 고치기), 배율, 속성(ATTRIB), DXF 불러올 때 블록으로 되살리기, 블록 미리보기 그림

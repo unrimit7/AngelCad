@@ -1,6 +1,7 @@
 // DXF 불러오기: 선, 원, 호, 연속선, 글자, 타원·스플라인(근사), 블록 삽입을 AngelCAD 도면으로 변환
 import { DEFAULT_COLOR, newDoc, newId, PALETTE, type CadDoc, type Entity, type Layer, type Linetype, type Pt, type TextAlign, type TextEnt, type TextStyle, type TextVAlign } from './model';
 import { normAng } from './curve';
+import type { BlockDef } from './blocks';
 
 type Rec = { type: string; g: [number, string][] };
 
@@ -113,6 +114,8 @@ export interface DxfResult {
   doc: CadDoc;
   /** 불러오지 못한 도형 종류와 개수 */
   skipped: Record<string, number>;
+  /** 이름 있는 블록 정의 (블록 좌표, 기준점 0,0). 블록 모음으로 가져오기용 */
+  blocks: BlockDef[];
 }
 
 export function parseDXF(text: string): DxfResult {
@@ -430,9 +433,21 @@ export function parseDXF(text: string): DxfResult {
     }
   };
 
+  // 이름 있는 블록 정의 (*Model_Space, 치수용 *D… 같은 익명 블록은 뺌). 블록 안 0 레이어 도형은 0 레이어 그대로
+  const defs: BlockDef[] = [];
+  for (const [name, b] of blocks) {
+    if (!name || name.startsWith('*') || !b.ents.length) continue;
+    const sk = { ...skipped };
+    convert(b.ents, compose(ID, U(b.base), { x: 0, y: 0 }, 1, 1, 0));
+    for (const k of Object.keys(skipped)) delete skipped[k];
+    Object.assign(skipped, sk); // 블록 정의 변환은 '못 불러온 것' 개수에 안 셈
+    const ents = out.splice(0);
+    if (ents.length) defs.push({ name: dxfString(name), ents });
+  }
+
   convert(sections.get('ENTITIES') ?? [], ID);
   doc.entities = out;
-  return { doc, skipped };
+  return { doc, skipped, blocks: defs };
 }
 
 /** 점 목록 → 연속선 (점 2개 직선은 선으로) */

@@ -1,6 +1,6 @@
 // 블록(자주 쓰는 형상): 고른 도형을 블록으로 만들고, 다시 정의하고, 다른 도면에서도 쓰게 브라우저에 저장
 import { translateEntity } from './geom';
-import { cloneEntity, newId, type CadDoc, type Entity, type InsertEnt, type Pt } from './model';
+import { cloneEntity, newId, parseDoc, type CadDoc, type Entity, type InsertEnt, type Pt } from './model';
 
 export interface BlockDef {
   name: string;
@@ -61,19 +61,55 @@ const KEY = 'angelcad.blocks';
 /** 다른 도면에서도 쓰는 블록 모음 (브라우저 저장) */
 export function loadLibrary(): BlockDef[] {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(v) ? v.filter((b) => b && typeof b.name === 'string' && Array.isArray(b.ents)) : [];
+    return validDefs(JSON.parse(localStorage.getItem(KEY) ?? '[]'));
   } catch {
     return [];
   }
 }
-export function saveLibrary(lib: BlockDef[]) {
+/** 저장 공간이 모자라면 false */
+export function saveLibrary(lib: BlockDef[]): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(lib));
+    return true;
   } catch {
-    /* 저장 공간 부족 */
+    return false;
   }
 }
 export function putLibrary(def: BlockDef) {
   saveLibrary([...loadLibrary().filter((b) => b.name !== def.name), def]);
+}
+
+function validDefs(v: unknown): BlockDef[] {
+  return Array.isArray(v) ? v.filter((b) => b && typeof b.name === 'string' && b.name && Array.isArray(b.ents)) : [];
+}
+
+const FORMAT = 'angelcad-blocks';
+/** 블록 모음 파일 (다른 PC·브라우저로 옮기기용) 내용 */
+export function libraryFile(lib: BlockDef[]): string {
+  return JSON.stringify({ format: FORMAT, version: 1, blocks: lib }, null, 1);
+}
+
+/** 블록 모음 파일 또는 .mycad 도면 글에서 블록 정의를 꺼냄. 둘 다 아니면 오류 */
+export function blocksFromJson(text: string): BlockDef[] {
+  const v = JSON.parse(text);
+  if (v && v.format === FORMAT) return validDefs(v.blocks);
+  return docBlocks(parseDoc(text));
+}
+
+/** 블록 모음에 더하기. replace 면 같은 이름은 새 것으로, 아니면 없는 이름만. 저장 실패면 ok false */
+export function mergeLibrary(defs: BlockDef[], replace: boolean): { added: number; replaced: number; ok: boolean } {
+  const lib = loadLibrary();
+  let added = 0, replaced = 0;
+  for (const d of defs) {
+    const i = lib.findIndex((b) => b.name === d.name);
+    if (i < 0) {
+      lib.push({ name: d.name, ents: d.ents.map(cloneEntity) });
+      added++;
+    } else if (replace) {
+      lib[i] = { name: d.name, ents: d.ents.map(cloneEntity) };
+      replaced++;
+    }
+  }
+  const ok = added + replaced === 0 || saveLibrary(lib);
+  return { added, replaced, ok };
 }

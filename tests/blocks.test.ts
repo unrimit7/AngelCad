@@ -1,6 +1,6 @@
 // 블록 만들기, 삽입 변환(회전·대칭), 분해, 다시 정의, DXF BLOCKS/INSERT 내보내기 테스트
 import { describe, expect, it } from 'vitest';
-import { docBlocks, makeBlock, newInsert, nextBlockName, redefine } from '../src/blocks';
+import { blocksFromJson, docBlocks, libraryFile, loadLibrary, makeBlock, mergeLibrary, newInsert, nextBlockName, redefine } from '../src/blocks';
 import { entityPrims, snapPoints, translateEntity } from '../src/geom';
 import { explodeEntity, mirror, rotation, transformEntity } from '../src/edit';
 import { newDoc, type Entity, type InsertEnt, type LineEnt } from '../src/model';
@@ -80,5 +80,40 @@ describe('블록', () => {
     // 원래 선 (10,10)-(20,10), 남은 선, 회전한 블록의 선 (50,50)-(50,60)
     expect(lines.some((l) => Math.abs(l.b.x - 20) < 1e-6 && Math.abs(l.b.y - 10) < 1e-6)).toBe(true);
     expect(lines.some((l) => Math.abs(l.b.x - 50) < 1e-6 && Math.abs(l.b.y - 60) < 1e-6)).toBe(true);
+  });
+
+  it('DXF 의 이름 있는 블록 정의를 블록 좌표(기준점 0,0)로 꺼냄, 익명 블록은 뺌', () => {
+    const doc = setup();
+    makeBlock(doc, new Set(['l', 'c']), P(10, 10), 'BOLT');
+    const { blocks, doc: back } = parseDXF(toDXF(doc));
+    expect(blocks.map((b) => b.name)).toEqual(['BOLT']);
+    const line = blocks[0].ents.find((e): e is LineEnt => e.type === 'line')!;
+    close(line.a, P(0, 0));
+    close(line.b, P(10, 0));
+    // 블록 꺼내기가 도면 도형에 섞이지 않음
+    expect(back.entities.filter((e) => e.type === 'line')).toHaveLength(2);
+  });
+
+  it('블록 모음 파일과 .mycad 도면에서 블록 읽기, 모음에 합치기', () => {
+    const store = new Map<string, string>();
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    };
+    const doc = setup();
+    const ins = makeBlock(doc, new Set(['l']), P(10, 10), '볼트');
+    const fromDoc = blocksFromJson(JSON.stringify(doc));
+    expect(fromDoc.map((b) => b.name)).toEqual(['볼트']);
+    expect(mergeLibrary(fromDoc, false)).toEqual({ added: 1, replaced: 0, ok: true });
+    const file = libraryFile(loadLibrary());
+    // 다른 브라우저: 같은 이름은 기본으로 두고, replace 면 바꿈
+    store.clear();
+    mergeLibrary([{ name: '볼트', ents: [] }, { name: '너트', ents: [] }], false);
+    const got = blocksFromJson(file);
+    expect(got[0].ents).toEqual(ins.ents);
+    expect(mergeLibrary(got, false)).toEqual({ added: 0, replaced: 0, ok: true });
+    expect(mergeLibrary(got, true)).toEqual({ added: 0, replaced: 1, ok: true });
+    expect(loadLibrary().map((b) => [b.name, b.ents.length])).toEqual([['볼트', 1], ['너트', 0]]);
+    expect(() => blocksFromJson('{"a":1}')).toThrow();
   });
 });

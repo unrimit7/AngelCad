@@ -10,7 +10,7 @@ import {
 import { BOM_COLS, GSYMS } from './gtol';
 import { fitDeviations } from './iso286';
 import { chamferText, closestOnSeg, nearestEdge, threadText } from './callout';
-import { docBlocks, loadLibrary, makeBlock, newInsert, nextBlockName, putLibrary, saveLibrary, type BlockDef } from './blocks';
+import { blocksFromJson, docBlocks, libraryFile, loadLibrary, makeBlock, mergeLibrary, newInsert, nextBlockName, putLibrary, saveLibrary, type BlockDef } from './blocks';
 import {
   arc3, arcCSE, asPolyline, explodeEntity, extendEntity, filletAll, filletLines, filletVertex, joinEntities, mirror, offsetEntity,
   baseElevation, pickOn, rotation, setBaseElevation, sharedVertex, transformEntity, trimEntity, type Xform,
@@ -1661,7 +1661,9 @@ function openText(text: string, handle: FileSystemFileHandle | null = null) {
     fileHandle = handle;
     selection.clear();
     fitView();
-    toast('도면을 열었어요');
+    // 도면에 든 블록을 이 브라우저의 블록 모음에도 (같은 이름이 이미 있으면 그대로 둠)
+    const { added } = mergeLibrary(docBlocks(d), false);
+    toast(added ? `도면을 열었어요 (블록 ${added}개를 블록 모음에 추가)` : '도면을 열었어요');
   } catch (e) {
     toast((e as Error).message);
   }
@@ -1678,15 +1680,17 @@ async function openFile(f: File, handle: FileSystemFileHandle | null = null) {
       toast('DWG 를 읽는 중이에요… (처음 한 번은 해석기를 내려받아요)');
       buf = await (await import('./dwg')).dwgToDxf(buf);
     }
-    const { doc: d, skipped } = parseDXF(decodeDXF(buf));
+    const { doc: d, skipped, blocks } = parseDXF(decodeDXF(buf));
     commit(() => {
       doc = d;
     });
     fileHandle = null;
     selection.clear();
     fitView();
+    fileBlocks = blocks;
+    fileBlocksFrom = f.name;
     const sk = Object.entries(skipped).map(([k, n]) => `${k} ${n}`).join(', ');
-    toast(`${kind} 를 불러왔어요 (도형 ${d.entities.length}개${sk ? `, 못 불러온 것: ${sk}` : ''})`);
+    toast(`${kind} 를 불러왔어요 (도형 ${d.entities.length}개${sk ? `, 못 불러온 것: ${sk}` : ''}${blocks.length ? `. 블록 ${blocks.length}개는 '블록 넣기' 창에서 모음에 저장할 수 있어요` : ''})`);
   } catch (e) {
     toast(`파일을 열 수 없어요: ${(e as Error).message}`);
   }
@@ -2557,23 +2561,101 @@ function defineBlock(p: Pt) {
   toast(`'${name}' 블록을 만들었어요 (I 로 다른 도면에도 넣을 수 있어요)`);
 }
 
-/** I: 블록 고르기 창 (이 도면의 블록 + 저장된 블록) */
+/** 블록 넣기 창의 '파일에서 가져오기'로 읽었거나 열어 둔 DXF 의 블록 (모음에 저장 전) */
+let fileBlocks: BlockDef[] = [];
+let fileBlocksFrom = '';
+
+/** I: 블록 고르기 창 (이 도면의 블록 + 저장된 블록 + 가져온 파일의 블록) */
 function openBlockDlg() {
   const inDoc = docBlocks(doc), lib = loadLibrary();
-  const all = [...inDoc.map((b) => ({ ...b, src: '이 도면' })), ...lib.filter((b) => !inDoc.some((d) => d.name === b.name)).map((b) => ({ ...b, src: '저장됨' }))];
+  const seen = new Set<string>();
+  const all: (BlockDef & { src: string })[] = [];
+  const add = (list: BlockDef[], src: string) => {
+    for (const b of list) if (!seen.has(b.name)) seen.add(b.name), all.push({ ...b, src });
+  };
+  add(inDoc, '이 도면');
+  add(lib, '저장됨');
+  add(fileBlocks, escHtml(fileBlocksFrom || '파일'));
   $('#blockList').innerHTML = all.length
-    ? all.map((b, i) => `<tr data-i="${i}"><td>${escHtml(b.name)}</td><td class="muted">${b.src} · 도형 ${b.ents.length}개</td><td><button data-kact="insert" class="primary">넣기</button></td><td>${lib.some((l) => l.name === b.name) ? '<button data-kact="forget" title="저장된 블록 모음에서 빼기 (도면은 그대로)">모음에서 빼기</button>' : ''}</td></tr>`).join('')
-    : '<tr><td class="muted">블록이 없어요. 도형을 고르고 B 로 만들어요</td></tr>';
+    ? all.map((b, i) => {
+        const saved = lib.some((l) => l.name === b.name);
+        const act = saved ? '<button data-kact="forget" title="저장된 블록 모음에서 빼기 (도면은 그대로)">모음에서 빼기</button>' : '<button data-kact="keep" title="이 브라우저의 블록 모음에 저장 (다른 도면에서도 쓰게)">모음에 저장</button>';
+        return `<tr data-i="${i}"><td>${escHtml(b.name)}</td><td class="muted">${b.src} · 도형 ${b.ents.length}개</td><td><button data-kact="insert" class="primary">넣기</button></td><td>${act}</td></tr>`;
+      }).join('')
+    : '<tr><td class="muted">블록이 없어요. 도형을 고르고 B 로 만들거나, 아래 \'파일에서 가져오기\'로 불러와요</td></tr>';
+  const unsaved = all.filter((b) => !lib.some((l) => l.name === b.name)).length;
+  $('#blockSaveAll').hidden = unsaved < 2;
   blockChoices = all;
-  $<HTMLDialogElement>('#blockDlg').showModal();
+  const dlg = $<HTMLDialogElement>('#blockDlg');
+  if (!dlg.open) dlg.showModal();
 }
 let blockChoices: BlockDef[] = [];
+
+/** 블록 모음을 파일로 내려받기 (다른 PC·브라우저에서 '파일에서 가져오기'로 읽음) */
+function exportLibrary() {
+  const lib = loadLibrary();
+  if (!lib.length) return toast('저장된 블록이 없어요');
+  download('AngelCAD-블록모음.json', libraryFile(lib), 'application/json');
+  toast(`블록 ${lib.length}개를 파일로 내보냈어요`);
+}
+
+/** 블록 모음 파일(.json)은 바로 모음에 더하고, .mycad/DXF/DWG 는 블록을 목록에 보여 줌 */
+async function importBlocks(f: File) {
+  try {
+    let buf = await f.arrayBuffer();
+    const kind = sniffKind(new TextDecoder('latin1').decode(buf.slice(0, 64)), f.name);
+    if (kind === 'doc') {
+      const text = new TextDecoder().decode(buf);
+      const defs = blocksFromJson(text);
+      if (!defs.length) return toast('이 파일에는 블록이 없어요');
+      if (JSON.parse(text).format !== 'mycad') {
+        // 블록 모음 파일: 통째로 가져오기
+        const names = new Set(loadLibrary().map((b) => b.name));
+        const dup = defs.filter((d) => names.has(d.name)).length;
+        const replace = dup > 0 && confirm(`같은 이름 블록 ${dup}개가 이미 있어요. 가져온 것으로 바꿀까요? (취소하면 기존 것을 둠)`);
+        const r = mergeLibrary(defs, replace);
+        if (!r.ok) return toast('브라우저 저장 공간이 모자라 블록을 저장하지 못했어요');
+        toast(`블록 모음에 ${r.added}개 추가${r.replaced ? `, ${r.replaced}개 바꿈` : ''}`);
+        return openBlockDlg();
+      }
+      fileBlocks = defs;
+    } else {
+      if (kind === 'DWG') {
+        toast('DWG 를 읽는 중이에요… (처음 한 번은 해석기를 내려받아요)');
+        buf = await (await import('./dwg')).dwgToDxf(buf);
+      }
+      fileBlocks = parseDXF(decodeDXF(buf)).blocks;
+      if (!fileBlocks.length) return toast('이 파일에는 블록 정의가 없어요');
+    }
+    fileBlocksFrom = f.name;
+    toast(`블록 ${fileBlocks.length}개를 읽었어요. '넣기' 또는 '모음에 저장'을 눌러요`);
+    openBlockDlg();
+  } catch (e) {
+    toast(`블록을 읽을 수 없어요: ${(e as Error).message}`);
+  }
+}
+$<HTMLInputElement>('#blockFile').addEventListener('change', (ev) => {
+  const inp = ev.target as HTMLInputElement;
+  const f = inp.files?.[0];
+  inp.value = '';
+  if (f) importBlocks(f);
+});
 $('#blockDlg').addEventListener('click', (ev) => {
   const b = (ev.target as HTMLElement).closest('button');
   const act = b?.dataset.kact;
   if (!act) return;
   const def = blockChoices[Number(b!.closest('tr')?.dataset.i)];
   if (act === 'close') $<HTMLDialogElement>('#blockDlg').close();
+  else if (act === 'export') exportLibrary();
+  else if (act === 'import') $<HTMLInputElement>('#blockFile').click();
+  else if (act === 'saveall') {
+    const r = mergeLibrary(blockChoices, false);
+    toast(r.ok ? `블록 ${r.added}개를 모음에 저장했어요` : '브라우저 저장 공간이 모자라 저장하지 못했어요');
+    openBlockDlg();
+  } else if (act === 'keep' && def) {
+    if (!mergeLibrary([def], false).ok) toast('브라우저 저장 공간이 모자라 저장하지 못했어요');
+    openBlockDlg();
+  }
   else if (act === 'insert' && def) {
     $<HTMLDialogElement>('#blockDlg').close();
     if (gripDrag) cancelGrip();
@@ -2694,7 +2776,10 @@ new ResizeObserver(() => draw()).observe(canvas);
 Object.entries(toggles).forEach(([k, v]) => document.querySelectorAll(`[data-toggle="${k}"]`).forEach((b) => b.classList.toggle('on', v)));
 setTouchUI(touchUI);
 // 휴대폰 파일 선택 창은 .dxf/.dwg/.mycad 종류를 몰라서 accept 가 있으면 그 파일들이 흐리게 나와 고를 수 없음
-if (matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent)) $('#fileInput').removeAttribute('accept');
+if (matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+  $('#fileInput').removeAttribute('accept');
+  $('#blockFile').removeAttribute('accept');
+}
 // 새 버전: 막 열었을 때(아직 아무것도 안 그림)는 바로 적용, 작업 중이면 '업데이트' 버튼
 setupUpdates(() => tool !== 'select' || undoStack.length > 0 || !!gripDrag, toast);
 setupInstall($('#installBtn'), toast);
