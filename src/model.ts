@@ -226,7 +226,33 @@ export interface RadDimEnt extends Base {
   tol?: DimTol;
 }
 
-export type Entity = LineEnt | PolylineEnt | RectEnt | CircleEnt | ArcEnt | TextEnt | DimEnt | RadDimEnt;
+export type GSym =
+  | 'straightness' | 'flatness' | 'circularity' | 'cylindricity' | 'profileLine' | 'profileSurface'
+  | 'parallelism' | 'perpendicularity' | 'angularity' | 'position' | 'concentricity' | 'symmetry' | 'runout' | 'totalRunout';
+
+/** 기하공차. frame: 형상 공차 기입 틀 (p 는 틀 왼쪽 가운데), datum: 데이텀 기호 (p 는 글자 상자 가운데).
+ *  tip 은 지시선 끝 (틀은 화살표, 데이텀은 검은 삼각형) */
+export interface GTolEnt extends Base {
+  type: 'gtol';
+  kind: 'frame' | 'datum';
+  p: Pt;
+  tip?: Pt;
+  sym?: GSym;
+  /** 공차 값 글자 (예: 0.05) */
+  tol?: string;
+  /** 공차 앞에 Ø (원통 공차역) */
+  dia?: boolean;
+  /** 재료 조건: M 최대 실체, L 최소 실체 */
+  mod?: 'M' | 'L';
+  /** 데이텀 (예: ['A', 'B']) */
+  datums?: string[];
+  /** 데이텀 기호의 글자 */
+  label?: string;
+  /** 글자 크기. 없으면 치수 설정 값 */
+  textSize?: number;
+}
+
+export type Entity = LineEnt | PolylineEnt | RectEnt | CircleEnt | ArcEnt | TextEnt | DimEnt | RadDimEnt | GTolEnt;
 
 export interface DimStyle {
   textSize: number;
@@ -326,7 +352,7 @@ export function isVisible(doc: CadDoc, e: Entity): boolean {
 export function effStyle(doc: CadDoc, e: Entity): { color: string; linetype: Linetype; dash: number[] } {
   const l = layerOf(doc, e);
   const color = e.color ?? l.color;
-  if (e.type === 'dim' || e.type === 'rdim' || e.type === 'text') return { color, linetype: 'continuous', dash: [] };
+  if (e.type === 'dim' || e.type === 'rdim' || e.type === 'text' || e.type === 'gtol') return { color, linetype: 'continuous', dash: [] };
   const linetype = e.linetype ?? l.linetype;
   const base = e.dash ?? (e.linetype ? LINETYPES[e.linetype].dash : (l.dash ?? LINETYPES[l.linetype].dash));
   return { color, linetype, dash: base.map((v) => v * doc.ltScale) };

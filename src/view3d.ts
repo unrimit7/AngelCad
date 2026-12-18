@@ -82,7 +82,7 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
     }
     for (const e of doc.entities) {
       if (!isVisible(doc, e) || is3D(e)) continue;
-      if (e.type === 'dim' || e.type === 'rdim' || e.type === 'text') continue;
+      if (e.type === 'dim' || e.type === 'rdim' || e.type === 'text' || e.type === 'gtol') continue;
       // 높이가 없는 도형은 바닥에 선으로 표시
       const z = e.elevation ?? 0;
       for (const p of entityPrims(e, doc.dimStyle)) {

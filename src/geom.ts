@@ -1,5 +1,6 @@
 import { baselineShift, isVisible, textWidth, type TextAlign, type TextVAlign, type CadDoc, type DimEnt, type DimStyle, type DimTol, type Entity, type Pt, type RadDimEnt } from './model';
 
+import { gtolPrims } from './gtol';
 import { add, dist, dot, len, mid, mul, norm, perp, polar, sub } from './vec';
 import { curveEnd, curveParam, curvePoint, curveStart, curvesOf, intersectParams, intersectPoints, isLoop, tessellate, type Curve } from './curve';
 export * from './vec';
@@ -240,6 +241,8 @@ export function entityPrims(e: Entity, st: DimStyle): Prim[] {
       return linearDimPrims(e, e.textSize ? { ...st, textSize: e.textSize } : st);
     case 'rdim':
       return radDimPrims(e, e.textSize ? { ...st, textSize: e.textSize } : st);
+    case 'gtol':
+      return gtolPrims(e, e.textSize ?? st.textSize);
   }
 }
 
@@ -395,6 +398,8 @@ function translateBody(e: Entity, d: Pt): Entity {
       return { ...e, a: t(e.a), b: t(e.b), pos: t(e.pos) };
     case 'rdim':
       return { ...e, c: t(e.c) };
+    case 'gtol':
+      return { ...e, p: t(e.p), ...(e.tip ? { tip: t(e.tip) } : {}) };
   }
 }
 
@@ -443,7 +448,7 @@ export function snapToGrid(p: Pt, step: number): Pt {
 function curvesNear(ents: Entity[], p: Pt, tol: number): Curve[] {
   const out: Curve[] = [];
   for (const e of ents) {
-    if (e.type === 'dim' || e.type === 'rdim' || e.type === 'text') continue;
+    if (e.type === 'dim' || e.type === 'rdim' || e.type === 'text' || e.type === 'gtol') continue;
     for (const c of curvesOf(e)) if (dist(p, curvePoint(c, curveParam(c, p))) <= tol) out.push(c);
   }
   return out;

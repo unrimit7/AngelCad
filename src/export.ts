@@ -105,7 +105,7 @@ export function dxfBytes(text: string): Uint8Array<ArrayBuffer> {
   return new Uint8Array(out);
 }
 
-const isAnno = (e: Entity) => e.type === 'dim' || e.type === 'rdim' || e.type === 'text';
+const isAnno = (e: Entity) => e.type === 'dim' || e.type === 'rdim' || e.type === 'text' || e.type === 'gtol';
 
 /** DXF (R12 ASCII) 내보내기. 치수는 선/글자로 분해해서 저장 */
 export function toDXF(doc: CadDoc): string {

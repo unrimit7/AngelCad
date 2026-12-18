@@ -3,7 +3,7 @@ import type { CadDoc, DimEnt, Entity, Pt, PtRef, RadDimEnt } from './model';
 import { gripsOf } from './grip';
 import { add, dist, sub } from './vec';
 
-const isGeom = (e: Entity) => e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'text';
+const isGeom = (e: Entity) => e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'text' && e.type !== 'gtol';
 const close = (a: Pt, b: Pt) => dist(a, b) <= 1e-6 * Math.max(1, Math.abs(a.x), Math.abs(a.y));
 
 /** 점 p 에 그립이 있는 도형 점 (위에 그린 도형 먼저) */

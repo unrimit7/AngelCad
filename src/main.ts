@@ -1,12 +1,13 @@
 import './style.css';
 import {
   baselineShift, cloneEntity, textEm, textWidth, DEFAULT_COLOR, effStyle, is3D, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc, TOL_MODES,
-  type CadDoc, type DimTol, type Entity, type Linetype, type Pt, type SheetSpec,
+  type CadDoc, type DimTol, type GSym, type GTolEnt, type Entity, type Linetype, type Pt, type SheetSpec,
 } from './model';
 import {
   boxSelect, dist, docBBox, entityPrims, findSnap, nearestSnap, orthoSnap, fmt, hitTest, mid, ortho, parseCoord,
   snapToGrid, sub, translateEntity, type BBox, type Prim, type SnapPt,
 } from './geom';
+import { GSYMS } from './gtol';
 import {
   arc3, arcCSE, asPolyline, explodeEntity, extendEntity, filletAll, filletLines, filletVertex, joinEntities, mirror, offsetEntity,
   pickOn, rotation, sharedVertex, transformEntity, trimEntity, type Xform,
@@ -22,18 +23,18 @@ import { APP_VERSION, checkForUpdate, setupInstall, setupUpdates } from './pwa';
 
 type Tool =
   | 'select' | 'line' | 'polyline' | 'rect' | 'circle' | 'arc' | 'text' | 'dim' | 'adim' | 'rdim' | 'ddim'
-  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join' | 'paste';
+  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join' | 'paste' | 'gtol' | 'datum';
 
 const TOOL_NAMES: Record<Tool, string> = {
   select: '선택', line: '선', polyline: '연속선', rect: '사각형', circle: '원', arc: '호', text: '글자',
   dim: '선형 치수', adim: '정렬 치수', rdim: '반지름 치수', ddim: '지름 치수', move: '이동', copy: '복사',
-  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합', paste: '붙여넣기',
+  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합', paste: '붙여넣기', gtol: '기하공차', datum: '데이텀',
 };
 
 /** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
 const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views' | 'sheet' | 'section'> = {
   l: 'line', line: 'line', pl: 'polyline', p: 'polyline', rec: 'rect', r: 'rect', c: 'circle', ci: 'circle', a: 'arc', arc: 'arc',
-  t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim',
+  t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim', tol: 'gtol', tolerance: 'gtol', datum: 'datum',
   m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
   x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views', sheet: 'sheet', sec: 'section', section: 'section',
 };
@@ -59,6 +60,8 @@ let filletAskR = false;
 let filletPoly = false; // 모깎기: 연속선 전체 모서리
 let filletFirst: { e: Entity; p: Pt } | null = null;
 let mirrorAsk = false; // 대칭: 원본 삭제 여부 묻는 중
+/** 마지막으로 쓴 기하공차 틀 내용 (다음 틀의 기본값) */
+let lastGtol: Pick<GTolEnt, 'sym' | 'tol' | 'dia' | 'mod' | 'datums'> = { sym: 'position', tol: '0.05', dia: true, datums: ['A'] };
 let clip: Clip | null = null; // Ctrl+C/X 로 담은 도형 (localStorage 에도 저장)
 let pasting: Clip | null = null; // 붙여넣기 중인 내용
 /** 그립 편집 중: base 는 잡은 그립 위치, items 는 그 위치에 그립이 있는 선택 도형들 */
@@ -163,6 +166,27 @@ function loadAutosave(): CadDoc | null {
     return null;
   }
 }
+/** 기하공차 틀/데이텀 기호를 놓고 골라서 속성창에서 바로 고치게 */
+function placeGtol(p: Pt, tip?: Pt) {
+  const e = newGtol(p, tip);
+  addEntity(e);
+  setTool('select');
+  selection.add(e.id);
+  renderProps();
+  draw();
+}
+
+function newGtol(p: Pt, tip?: Pt, id = newId()): GTolEnt {
+  const base = { id, type: 'gtol' as const, p: { ...p }, ...(tip ? { tip: { ...tip } } : {}) };
+  if (tool === 'datum') {
+    // 아직 안 쓴 데이텀 글자 (A, B, C, ...)
+    const used = new Set(doc.entities.flatMap((e) => (e.type === 'gtol' && e.kind === 'datum' ? [e.label] : [])));
+    const label = 'ABCDEFGHJKLMNPRSTUVWXYZ'.split('').find((c) => !used.has(c)) ?? 'A';
+    return { ...base, kind: 'datum', label };
+  }
+  return { ...base, kind: 'frame', ...structuredClone(lastGtol) };
+}
+
 function addEntity(e: Entity) {
   if (!e.layer && doc.currentLayer !== '0') e.layer = doc.currentLayer;
   commit(() => doc.entities.push(e));
@@ -385,6 +409,10 @@ function updatePrompt() {
     case 'ddim': p = pickedCircle ? '치수: 표시할 방향 클릭' : '치수: 원이나 호를 클릭'; break;
     case 'move':
     case 'copy': p = n === 0 ? `${TOOL_NAMES[tool]}: 기준점` : `${TOOL_NAMES[tool]}: 목적점 (@x,y 입력 가능)`; break;
+    case 'gtol':
+    case 'datum':
+      p = n === 0 ? `${TOOL_NAMES[tool]}: 가리킬 곳(지시선 끝) 클릭` : `${TOOL_NAMES[tool]}: ${tool === 'gtol' ? '틀' : '기호'} 놓을 곳 클릭 (Enter 는 지시선 없이 그 자리에)`;
+      break;
     case 'paste': p = `붙여넣기: 삽입점 (${pasting?.ents.length ?? 0}개, 기준은 왼쪽 아래, x,y 입력 가능, Esc 취소)`; break;
   }
   promptEl.textContent = p;
@@ -423,6 +451,11 @@ function pushPoint(p: Pt) {
       pts = [p];
       cmd.focus();
       break;
+    case 'gtol':
+    case 'datum':
+      if (!last) pts.push(p);
+      else placeGtol(p, dist(last, p) > 1e-9 ? last : undefined);
+      return;
     case 'dim':
     case 'adim':
       if (pts.length < 2) pts.push(p);
@@ -590,6 +623,7 @@ function finishCommand(repeat = true) {
     return;
   }
   if (tool === 'mirror' && mirrorAsk) return finishMirror(false);
+  if ((tool === 'gtol' || tool === 'datum') && pts.length === 1) return placeGtol(pts[0]);
   if (tool === 'select') {
     if (repeat && lastTool) setTool(lastTool);
     return;
@@ -730,7 +764,7 @@ function screenDash(dash: number[], k: number): number[] {
 function screenColor(e: Entity): string {
   const c = effStyle(doc, e).color;
   if (c.toLowerCase() !== DEFAULT_COLOR) return c;
-  const isDim = e.type === 'dim' || e.type === 'rdim';
+  const isDim = e.type === 'dim' || e.type === 'rdim' || e.type === 'gtol';
   return isDim ? COLORS.dim : isClosedShape(e) && (e.height ?? 0) > 0 ? COLORS.solid : COLORS.ent;
 }
 
@@ -844,6 +878,9 @@ function previewEntity(): Entity | null {
         return { id, type: 'rdim', kind: tool === 'rdim' ? 'radius' : 'diameter', c: cc, r: pickedCircle.r, angle: Math.atan2(c.y - cc.y, c.x - cc.x) };
       }
       return null;
+    case 'gtol':
+    case 'datum':
+      return pts.length === 1 ? newGtol(c, dist(pts[0], c) > 1e-9 ? pts[0] : undefined, id) : null;
     default:
       return null;
   }
@@ -1108,11 +1145,13 @@ function renderProps() {
         · <b>투상도</b>(VB): 3D 솔리드를 정면도·평면도·우측면도·좌측면도·배면도·저면도로 그려 오른쪽에 놓아요 (제3각법, 가려진 모서리는 숨은선). 선/원/호라서 바로 치수를 넣을 수 있어요. 다시 누르면 새 형상으로 바꿔 그려요<br/><br/>
         <b>단축키</b><br/>
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
-        <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름<br/>
+        <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름 · TOL 기하공차 · DATUM 데이텀<br/>
         <b>수정</b> M 이동 · CO 복사 · RO 회전 · MI 대칭 · O 간격띄우기 · TR 자르기 · EX 연장 · F 모깎기 · X 분해 · J 결합 · E 삭제<br/>
         <b>클립보드</b> Ctrl+C 복사 · Ctrl+X 잘라내기 · Ctrl+V 붙여넣기 (고른 도형의 왼쪽 아래가 커서에 와요. 클릭하거나 좌표 입력, 다른 도면에도 붙여요)<br/>
         <b>보기</b> Z 전체보기 · LA 레이어 · Ctrl+F 글자 찾기 · <b>넓게</b> 버튼은 메뉴를 숨기고 도면만 크게 (위 오른쪽 <b>메뉴</b>로 되돌리기)<br/><br/>
         <b>색·선 종류</b> 도형을 선택하면 오른쪽에서 레이어, 색, 선 종류를 바꿀 수 있어요. 치수는 글자 크기도 따로 바꿀 수 있어요<br/><br/>
+        <b>공차</b> 치수를 고르면 오른쪽 <b>공차</b>에서 ± 대칭, 위/아래 편차, 한계 치수, 이론적 정확 치수(상자), 끼워맞춤 기호(H7, g6)를 넣어요. 모든 치수의 기본값은 <b>치수 설정</b>에서<br/>
+        <b>기하공차</b>(TOL): 가리킬 곳을 클릭하고 틀 자리를 클릭하면 위치도 틀이 생겨요. 오른쪽에서 기호, 공차, Ø, Ⓜ, 데이텀을 바꿔요. <b>데이텀</b>(DATUM)은 기준면에 A, B, C 기호를 붙여요<br/><br/>
         버전 ${APP_VERSION} (왼쪽 위 AngelCAD 를 누르면 새 버전 확인)
       </div>`;
     return;
@@ -1169,6 +1208,20 @@ function renderProps() {
   const first = sel[0];
   const field = (label: string, html: string) => fields.push(`<div class="field"><label>${label}</label>${html}</div>`);
   const opt = (v: string, label: string, on: boolean) => `<option value="${escHtml(v)}"${on ? ' selected' : ''}>${escHtml(label)}</option>`;
+  if (sel.length === 1 && first.type === 'gtol') {
+    const g = first;
+    title = g.kind === 'datum' ? '데이텀 기호' : '기하공차';
+    if (g.kind === 'datum') field('글자', `<input data-k="gLabel" value="${escHtml(g.label ?? '')}"/>`);
+    else {
+      field('기호', `<select data-k="gSym">${(Object.keys(GSYMS) as GSym[]).map((k) => opt(k, GSYMS[k], (g.sym ?? 'position') === k)).join('')}</select>`);
+      field('공차', `<input data-k="gTol" value="${escHtml(g.tol ?? '')}" placeholder="예: 0.05"/>`);
+      field('Ø (원통 공차역)', `<input data-k="gDia" type="checkbox" ${g.dia ? 'checked' : ''}/>`);
+      field('재료 조건', `<select data-k="gMod">${opt('', '없음', !g.mod)}${opt('M', 'Ⓜ 최대 실체', g.mod === 'M')}${opt('L', 'Ⓛ 최소 실체', g.mod === 'L')}</select>`);
+      field('데이텀', `<input data-k="gDatums" value="${escHtml((g.datums ?? []).join(', '))}" placeholder="예: A, B, C"/>`);
+    }
+    num('dimText', '글자 크기', g.textSize ?? doc.dimStyle.textSize);
+    field('지시선', g.tip ? `<button data-act="gtol-noleader">지시선 없애기</button>` : `<span class="muted">없음</span>`);
+  }
   // 치수 공차 (고른 치수 모두에 적용)
   if (first.type === 'dim' || first.type === 'rdim') {
     const own = first.tol, eff = own ?? doc.dimStyle.tol;
@@ -1191,7 +1244,7 @@ function renderProps() {
     col && !PALETTE.some((p) => p.hex === col) ? opt(col, `사용자 ${col}`, true) : '',
   ];
   field('색', `<div class="colrow"><select data-k="color">${colOpts.join('')}</select><input type="color" data-k="color" title="직접 고르기" value="${effStyle(doc, first).color}"/></div>`);
-  if (sel.some((e) => e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'text')) {
+  if (sel.some((e) => e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'text' && e.type !== 'gtol')) {
     const lts = (Object.keys(LINETYPES) as Linetype[]).map((k) => opt(k, LINETYPES[k].name, first.linetype === k));
     field('선 종류', `<select data-k="linetype">${opt('', '레이어 따름', !first.linetype)}${lts.join('')}</select>`);
   }
@@ -1236,7 +1289,7 @@ function applyProp(key: string, input: HTMLInputElement) {
           delete e[key];
           if (key === 'linetype') delete e.dash;
         } else if (key === 'color') e.color = val.toLowerCase();
-        else if (e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'text') {
+        else if (e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'text' && e.type !== 'gtol') {
           e.linetype = val as Linetype;
           delete e.dash; // 불러온 도면의 대시 모양 대신 고른 선 종류로
         }
@@ -1261,9 +1314,21 @@ function applyProp(key: string, input: HTMLInputElement) {
       }
       return;
     }
+    if (key.startsWith('g') && sel[0].type === 'gtol') {
+      const g = sel[0], val = input.value.trim();
+      if (key === 'gLabel') g.label = val.toUpperCase() || 'A';
+      else if (key === 'gSym') g.sym = val as GSym;
+      else if (key === 'gTol') g.tol = val;
+      else if (key === 'gDia') g.dia = input.checked || undefined;
+      else if (key === 'gMod') g.mod = (val || undefined) as GTolEnt['mod'];
+      else if (key === 'gDatums') g.datums = val.toUpperCase().split(/[\s,|]+/).filter(Boolean);
+      for (const k of ['dia', 'mod'] as const) if (g[k] === undefined) delete g[k];
+      if (g.kind === 'frame') lastGtol = structuredClone({ sym: g.sym, tol: g.tol, dia: g.dia, mod: g.mod, datums: g.datums });
+      return;
+    }
     if (key === 'dimText') {
       for (const e of sel) {
-        if (e.type !== 'dim' && e.type !== 'rdim') continue;
+        if (e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'gtol') continue;
         if (v > 0) e.textSize = v;
         else delete e.textSize;
       }
@@ -2053,6 +2118,11 @@ document.addEventListener('click', (ev) => {
     case 'redo': redo(); break;
     case 'fit': fitView(); break;
     case 'delete': deleteSelection(); break;
+    case 'gtol-noleader': {
+      const g = doc.entities.find((e) => selection.has(e.id) && e.type === 'gtol');
+      if (g?.type === 'gtol') commit(() => delete g.tip);
+      break;
+    }
     case 'settings': openSettings(); break;
     case 'layers': openLayers(); break;
     case 'views': void makeViews(); break;

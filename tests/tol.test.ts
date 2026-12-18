@@ -1,7 +1,10 @@
 // 치수 공차(±, 위/아래 편차, 한계 치수, 끼워맞춤 기호, 이론적 정확 치수) 글자 만들기 테스트
 import { describe, expect, it } from 'vitest';
-import { devTexts, limitTexts, linearDimPrims, radDimPrims, TOL_FAC } from '../src/geom';
-import { newDoc, parseDoc, type DimEnt, type RadDimEnt } from '../src/model';
+import { devTexts, entityPrims, hitTest, limitTexts, linearDimPrims, primsBBox, radDimPrims, TOL_FAC, translateEntity } from '../src/geom';
+import { GSYMS, symbolPrims } from '../src/gtol';
+import { gripsOf, moveGrip } from '../src/grip';
+import { explodeEntity, rotation, transformEntity } from '../src/edit';
+import { newDoc, parseDoc, type DimEnt, type GSym, type GTolEnt, type RadDimEnt } from '../src/model';
 import { toDXF, toSVG } from '../src/export';
 
 const st = newDoc().dimStyle;
@@ -53,5 +56,39 @@ describe('치수 공차', () => {
     expect(toDXF(doc)).toContain('-0.05');
     const old = parseDoc(JSON.stringify({ format: 'mycad', entities: [], dimStyle: { textSize: 3, arrowSize: 2, precision: 2 } }));
     expect(old.dimStyle.tolPrecision).toBe(3);
+  });
+});
+
+describe('기하공차', () => {
+  const doc = newDoc();
+  const frame: GTolEnt = { id: 'g', type: 'gtol', kind: 'frame', p: { x: 0, y: 0 }, tip: { x: -20, y: -10 }, sym: 'position', tol: '0.05', dia: true, mod: 'M', datums: ['A', 'B'] };
+  const datum: GTolEnt = { id: 'k', type: 'gtol', kind: 'datum', p: { x: 0, y: 30 }, tip: { x: 0, y: 10 }, label: 'A' };
+  it('틀: 칸 글자와 지시선', () => {
+    const ps = entityPrims(frame, st);
+    const ts = ps.flatMap((p) => (p.kind === 'text' ? [p.text] : []));
+    expect(ts).toEqual(['Ø0.05', 'M', 'A', 'B']);
+    expect(ps.some((p) => p.kind === 'seg' && p.b.x === -20 && p.b.y === -10)).toBe(true);
+    const bb = primsBBox(ps)!;
+    expect(bb.maxY).toBeCloseTo(st.textSize); // 칸 높이 = 글자 2배
+  });
+  it('모든 기호를 선/원으로 그림', () => {
+    for (const k of Object.keys(GSYMS) as GSym[]) expect(symbolPrims(k, { x: 0, y: 0 }, 1).length).toBeGreaterThan(0);
+  });
+  it('데이텀: 상자 글자와 검은 삼각형', () => {
+    const ps = entityPrims(datum, st);
+    expect(ps.some((p) => p.kind === 'poly' && p.fill && p.pts[1].y === 10 && p.pts[2].y === 10)).toBe(true);
+  });
+  it('이동·회전·그립·내보내기', () => {
+    expect(translateEntity(frame, { x: 5, y: 5 })).toMatchObject({ p: { x: 5, y: 5 }, tip: { x: -15, y: -5 } });
+    expect(gripsOf(frame).map((g) => g.ref)).toEqual(['p', 'tip']);
+    expect(moveGrip(frame, 'tip', { x: 1, y: 2 })).toMatchObject({ tip: { x: 1, y: 2 } });
+    const r = transformEntity(frame, rotation({ x: 0, y: 0 }, Math.PI / 2));
+    expect(r.type === 'gtol' && r.tip!.x).toBeCloseTo(10);
+    const d2 = newDoc();
+    d2.entities.push(frame, datum);
+    expect(toDXF(d2)).toContain('0.05');
+    expect(toSVG(d2)).toContain('>A<');
+    expect(hitTest(frame, { x: 3, y: 0 }, 0.5, st)).toBe(true);
+    expect(explodeEntity(frame, doc.dimStyle)!.length).toBeGreaterThan(5);
   });
 });

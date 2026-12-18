@@ -343,6 +343,9 @@ function transformBody(e: Entity, x: Xform): Entity {
     }
     case 'rdim':
       return { ...e, c: P(e.c), angle: x.ang(e.angle) };
+    case 'gtol':
+      // 기하공차 틀은 늘 가로로 (위치와 지시선 끝만 옮김)
+      return { ...e, p: P(e.p), ...(e.tip ? { tip: P(e.tip) } : {}) };
   }
 }
 
@@ -357,13 +360,13 @@ export function explodeEntity(e: Entity, st: DimStyle): Entity[] | null {
         : ({ id: newId(), type: 'arc', c: c.c, r: c.r, a0: c.sw > 0 ? c.st : c.st + c.sw, a1: c.sw > 0 ? c.st + c.sw : c.st, ...styleOf(e) } as Entity),
     );
   }
-  if (e.type === 'dim' || e.type === 'rdim') {
+  if (e.type === 'dim' || e.type === 'rdim' || e.type === 'gtol') {
     return entityPrims(e, st).map((p): Entity => {
       const s = styleOf(e);
       if (p.kind === 'seg') return { id: newId(), type: 'line', a: p.a, b: p.b, ...s };
       if (p.kind === 'circle') return { id: newId(), type: 'circle', c: p.c, r: p.r, ...s };
       if (p.kind === 'poly') return { id: newId(), type: 'polyline', pts: p.pts, closed: p.closed, ...s };
-      return { id: newId(), type: 'text', p: p.p, text: p.text, size: p.size, angle: p.angle, ...s };
+      return { id: newId(), type: 'text', p: p.p, text: p.text, size: p.size, angle: p.angle, align: p.align, ...(p.valign ? { valign: p.valign } : {}), ...s };
     });
   }
   return null;
