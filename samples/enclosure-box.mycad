@@ -1,0 +1,1444 @@
+{
+ "format": "mycad",
+ "version": 1,
+ "units": "mm",
+ "entities": [
+  {
+   "id": "enc1",
+   "type": "polyline",
+   "closed": true,
+   "pts": [
+    {
+     "x": 10,
+     "y": 0
+    },
+    {
+     "x": 290,
+     "y": 0
+    },
+    {
+     "x": 300,
+     "y": 10
+    },
+    {
+     "x": 300,
+     "y": 190
+    },
+    {
+     "x": 290,
+     "y": 200
+    },
+    {
+     "x": 10,
+     "y": 200
+    },
+    {
+     "x": 0,
+     "y": 190
+    },
+    {
+     "x": 0,
+     "y": 10
+    }
+   ],
+   "bulges": [
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503
+   ],
+   "layer": "아래 함",
+   "height": 130,
+   "edgeBottom": 3
+  },
+  {
+   "id": "enc2",
+   "type": "polyline",
+   "closed": true,
+   "pts": [
+    {
+     "x": 10,
+     "y": -2
+    },
+    {
+     "x": 290,
+     "y": -2
+    },
+    {
+     "x": 302,
+     "y": 10
+    },
+    {
+     "x": 302,
+     "y": 190
+    },
+    {
+     "x": 290,
+     "y": 202
+    },
+    {
+     "x": 10,
+     "y": 202
+    },
+    {
+     "x": -2,
+     "y": 190
+    },
+    {
+     "x": -2,
+     "y": 10
+    }
+   ],
+   "bulges": [
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503
+   ],
+   "layer": "아래 함",
+   "height": 15,
+   "elevation": 110
+  },
+  {
+   "id": "enc3",
+   "type": "polyline",
+   "closed": true,
+   "layer": "아래 함",
+   "solidOp": "cut",
+   "elevation": 3,
+   "height": 130,
+   "pts": [
+    {
+     "x": 12,
+     "y": 3
+    },
+    {
+     "x": 288,
+     "y": 3
+    },
+    {
+     "x": 297,
+     "y": 12
+    },
+    {
+     "x": 297,
+     "y": 188
+    },
+    {
+     "x": 288,
+     "y": 197
+    },
+    {
+     "x": 12,
+     "y": 197
+    },
+    {
+     "x": 3,
+     "y": 188
+    },
+    {
+     "x": 3,
+     "y": 12
+    }
+   ],
+   "bulges": [
+    0,
+    -0.41421356237309503,
+    0,
+    -0.41421356237309503,
+    0,
+    -0.41421356237309503,
+    0,
+    -0.41421356237309503
+   ]
+  },
+  {
+   "id": "enc4",
+   "type": "circle",
+   "c": {
+    "x": 7,
+    "y": 7
+   },
+   "r": 1.8,
+   "layer": "아래 함",
+   "solidOp": "cut",
+   "elevation": 105,
+   "height": 30
+  },
+  {
+   "id": "enc5",
+   "type": "circle",
+   "c": {
+    "x": 293,
+    "y": 7
+   },
+   "r": 1.8,
+   "layer": "아래 함",
+   "solidOp": "cut",
+   "elevation": 105,
+   "height": 30
+  },
+  {
+   "id": "enc6",
+   "type": "circle",
+   "c": {
+    "x": 293,
+    "y": 193
+   },
+   "r": 1.8,
+   "layer": "아래 함",
+   "solidOp": "cut",
+   "elevation": 105,
+   "height": 30
+  },
+  {
+   "id": "enc7",
+   "type": "circle",
+   "c": {
+    "x": 7,
+    "y": 193
+   },
+   "r": 1.8,
+   "layer": "아래 함",
+   "solidOp": "cut",
+   "elevation": 105,
+   "height": 30
+  },
+  {
+   "id": "enc8",
+   "type": "rect",
+   "a": {
+    "x": 40,
+    "y": 198
+   },
+   "b": {
+    "x": 80,
+    "y": 205
+   },
+   "layer": "아래 함",
+   "elevation": 120,
+   "height": 10
+  },
+  {
+   "id": "enc9",
+   "type": "rect",
+   "a": {
+    "x": 40,
+    "y": 205
+   },
+   "b": {
+    "x": 80,
+    "y": 210
+   },
+   "elevation": 125,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 40,
+     "y": 205
+    },
+    "b": {
+     "x": 80,
+     "y": 205
+    }
+   },
+   "layer": "아래 함"
+  },
+  {
+   "id": "enca",
+   "type": "rect",
+   "a": {
+    "x": 35,
+    "y": 205
+   },
+   "b": {
+    "x": 85,
+    "y": 207
+   },
+   "elevation": 125,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 35,
+     "y": 205
+    },
+    "b": {
+     "x": 85,
+     "y": 205
+    }
+   },
+   "layer": "아래 함",
+   "solidOp": "cut"
+  },
+  {
+   "id": "encb",
+   "type": "rect",
+   "a": {
+    "x": 220,
+    "y": 198
+   },
+   "b": {
+    "x": 260,
+    "y": 205
+   },
+   "layer": "아래 함",
+   "elevation": 120,
+   "height": 10
+  },
+  {
+   "id": "encc",
+   "type": "rect",
+   "a": {
+    "x": 220,
+    "y": 205
+   },
+   "b": {
+    "x": 260,
+    "y": 210
+   },
+   "elevation": 125,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 220,
+     "y": 205
+    },
+    "b": {
+     "x": 260,
+     "y": 205
+    }
+   },
+   "layer": "아래 함"
+  },
+  {
+   "id": "encd",
+   "type": "rect",
+   "a": {
+    "x": 215,
+    "y": 205
+   },
+   "b": {
+    "x": 265,
+    "y": 207
+   },
+   "elevation": 125,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 215,
+     "y": 205
+    },
+    "b": {
+     "x": 265,
+     "y": 205
+    }
+   },
+   "layer": "아래 함",
+   "solidOp": "cut"
+  },
+  {
+   "id": "ence",
+   "type": "rect",
+   "a": {
+    "x": 50,
+    "y": -5
+   },
+   "b": {
+    "x": 90,
+    "y": 2
+   },
+   "layer": "아래 함",
+   "elevation": 90,
+   "height": 10
+  },
+  {
+   "id": "encf",
+   "type": "rect",
+   "a": {
+    "x": 50,
+    "y": -5
+   },
+   "b": {
+    "x": 90,
+    "y": 0
+   },
+   "elevation": 95,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 50,
+     "y": -5
+    },
+    "b": {
+     "x": 90,
+     "y": -5
+    }
+   },
+   "layer": "아래 함"
+  },
+  {
+   "id": "encg",
+   "type": "rect",
+   "a": {
+    "x": 45,
+    "y": -5
+   },
+   "b": {
+    "x": 95,
+    "y": -3
+   },
+   "elevation": 95,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 45,
+     "y": -5
+    },
+    "b": {
+     "x": 95,
+     "y": -5
+    }
+   },
+   "layer": "아래 함",
+   "solidOp": "cut"
+  },
+  {
+   "id": "ench",
+   "type": "rect",
+   "a": {
+    "x": 210,
+    "y": -5
+   },
+   "b": {
+    "x": 250,
+    "y": 2
+   },
+   "layer": "아래 함",
+   "elevation": 90,
+   "height": 10
+  },
+  {
+   "id": "enci",
+   "type": "rect",
+   "a": {
+    "x": 210,
+    "y": -5
+   },
+   "b": {
+    "x": 250,
+    "y": 0
+   },
+   "elevation": 95,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 210,
+     "y": -5
+    },
+    "b": {
+     "x": 250,
+     "y": -5
+    }
+   },
+   "layer": "아래 함"
+  },
+  {
+   "id": "encj",
+   "type": "rect",
+   "a": {
+    "x": 205,
+    "y": -5
+   },
+   "b": {
+    "x": 255,
+    "y": -3
+   },
+   "elevation": 95,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 205,
+     "y": -5
+    },
+    "b": {
+     "x": 255,
+     "y": -5
+    }
+   },
+   "layer": "아래 함",
+   "solidOp": "cut"
+  },
+  {
+   "id": "enck",
+   "type": "rect",
+   "a": {
+    "x": -5,
+    "y": 100
+   },
+   "b": {
+    "x": 5,
+    "y": 110
+   },
+   "elevation": 65,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": -5,
+     "y": 100
+    },
+    "b": {
+     "x": 5,
+     "y": 100
+    }
+   },
+   "layer": "아래 함",
+   "solidOp": "cut"
+  },
+  {
+   "id": "encl",
+   "type": "rect",
+   "a": {
+    "x": -22,
+    "y": 100
+   },
+   "b": {
+    "x": 0,
+    "y": 113
+   },
+   "elevation": 65,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": -22,
+     "y": 100
+    },
+    "b": {
+     "x": 0,
+     "y": 100
+    }
+   },
+   "layer": "아래 함"
+  },
+  {
+   "id": "encm",
+   "type": "rect",
+   "a": {
+    "x": -30,
+    "y": 100
+   },
+   "b": {
+    "x": 5,
+    "y": 106
+   },
+   "elevation": 65,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": -30,
+     "y": 100
+    },
+    "b": {
+     "x": 5,
+     "y": 100
+    }
+   },
+   "layer": "아래 함",
+   "solidOp": "cut"
+  },
+  {
+   "id": "encn",
+   "type": "polyline",
+   "closed": true,
+   "pts": [
+    {
+     "x": 10,
+     "y": 220
+    },
+    {
+     "x": 290,
+     "y": 220
+    },
+    {
+     "x": 300,
+     "y": 230
+    },
+    {
+     "x": 300,
+     "y": 410
+    },
+    {
+     "x": 290,
+     "y": 420
+    },
+    {
+     "x": 10,
+     "y": 420
+    },
+    {
+     "x": 0,
+     "y": 410
+    },
+    {
+     "x": 0,
+     "y": 230
+    }
+   ],
+   "bulges": [
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503
+   ],
+   "layer": "윗뚜껑",
+   "height": 30,
+   "edgeBottom": 4
+  },
+  {
+   "id": "enco",
+   "type": "polyline",
+   "closed": true,
+   "pts": [
+    {
+     "x": 10,
+     "y": 223
+    },
+    {
+     "x": 290,
+     "y": 223
+    },
+    {
+     "x": 297,
+     "y": 230
+    },
+    {
+     "x": 297,
+     "y": 410
+    },
+    {
+     "x": 290,
+     "y": 417
+    },
+    {
+     "x": 10,
+     "y": 417
+    },
+    {
+     "x": 3,
+     "y": 410
+    },
+    {
+     "x": 3,
+     "y": 230
+    }
+   ],
+   "bulges": [
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503
+   ],
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": 3,
+   "height": 40
+  },
+  {
+   "id": "encp",
+   "type": "circle",
+   "c": {
+    "x": 45,
+    "y": 360
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "encq",
+   "type": "circle",
+   "c": {
+    "x": 58.5,
+    "y": 392
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "encr",
+   "type": "circle",
+   "c": {
+    "x": 72,
+    "y": 360
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "encs",
+   "type": "circle",
+   "c": {
+    "x": 85.5,
+    "y": 392
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "enct",
+   "type": "circle",
+   "c": {
+    "x": 99,
+    "y": 360
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "encu",
+   "type": "circle",
+   "c": {
+    "x": 112.5,
+    "y": 392
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "encv",
+   "type": "circle",
+   "c": {
+    "x": 126,
+    "y": 360
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "encw",
+   "type": "circle",
+   "c": {
+    "x": 139.5,
+    "y": 392
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "encx",
+   "type": "circle",
+   "c": {
+    "x": 153,
+    "y": 360
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "ency",
+   "type": "circle",
+   "c": {
+    "x": 166.5,
+    "y": 392
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "encz",
+   "type": "circle",
+   "c": {
+    "x": 180,
+    "y": 360
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "enc10",
+   "type": "circle",
+   "c": {
+    "x": 193.5,
+    "y": 392
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "enc11",
+   "type": "circle",
+   "c": {
+    "x": 207,
+    "y": 360
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "enc12",
+   "type": "circle",
+   "c": {
+    "x": 220.5,
+    "y": 392
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "enc13",
+   "type": "circle",
+   "c": {
+    "x": 234,
+    "y": 360
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "enc14",
+   "type": "circle",
+   "c": {
+    "x": 247.5,
+    "y": 392
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "enc15",
+   "type": "circle",
+   "c": {
+    "x": 280,
+    "y": 376
+   },
+   "r": 6.1,
+   "layer": "윗뚜껑",
+   "solidOp": "cut",
+   "elevation": -1,
+   "height": 10
+  },
+  {
+   "id": "enc16",
+   "type": "rect",
+   "a": {
+    "x": 85,
+    "y": 213
+   },
+   "b": {
+    "x": 125,
+    "y": 222
+   },
+   "layer": "윗뚜껑",
+   "elevation": 20,
+   "height": 10
+  },
+  {
+   "id": "enc17",
+   "type": "rect",
+   "a": {
+    "x": 85,
+    "y": 213
+   },
+   "b": {
+    "x": 125,
+    "y": 218
+   },
+   "elevation": 25,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 85,
+     "y": 213
+    },
+    "b": {
+     "x": 125,
+     "y": 213
+    }
+   },
+   "layer": "윗뚜껑"
+  },
+  {
+   "id": "enc18",
+   "type": "rect",
+   "a": {
+    "x": 80,
+    "y": 213
+   },
+   "b": {
+    "x": 130,
+    "y": 215
+   },
+   "elevation": 25,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 80,
+     "y": 213
+    },
+    "b": {
+     "x": 130,
+     "y": 213
+    }
+   },
+   "layer": "윗뚜껑",
+   "solidOp": "cut"
+  },
+  {
+   "id": "enc19",
+   "type": "rect",
+   "a": {
+    "x": 175,
+    "y": 213
+   },
+   "b": {
+    "x": 215,
+    "y": 222
+   },
+   "layer": "윗뚜껑",
+   "elevation": 20,
+   "height": 10
+  },
+  {
+   "id": "enc1a",
+   "type": "rect",
+   "a": {
+    "x": 175,
+    "y": 213
+   },
+   "b": {
+    "x": 215,
+    "y": 218
+   },
+   "elevation": 25,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 175,
+     "y": 213
+    },
+    "b": {
+     "x": 215,
+     "y": 213
+    }
+   },
+   "layer": "윗뚜껑"
+  },
+  {
+   "id": "enc1b",
+   "type": "rect",
+   "a": {
+    "x": 170,
+    "y": 213
+   },
+   "b": {
+    "x": 220,
+    "y": 215
+   },
+   "elevation": 25,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 170,
+     "y": 213
+    },
+    "b": {
+     "x": 220,
+     "y": 213
+    }
+   },
+   "layer": "윗뚜껑",
+   "solidOp": "cut"
+  },
+  {
+   "id": "enc1c",
+   "type": "rect",
+   "a": {
+    "x": 50,
+    "y": 418
+   },
+   "b": {
+    "x": 90,
+    "y": 424
+   },
+   "layer": "윗뚜껑",
+   "elevation": 18,
+   "height": 8
+  },
+  {
+   "id": "enc1d",
+   "type": "rect",
+   "a": {
+    "x": 210,
+    "y": 418
+   },
+   "b": {
+    "x": 250,
+    "y": 424
+   },
+   "layer": "윗뚜껑",
+   "elevation": 18,
+   "height": 8
+  },
+  {
+   "id": "enc1e",
+   "type": "polyline",
+   "closed": true,
+   "pts": [
+    {
+     "x": 53,
+     "y": -100
+    },
+    {
+     "x": 87,
+     "y": -100
+    },
+    {
+     "x": 90,
+     "y": -97
+    },
+    {
+     "x": 90,
+     "y": -43
+    },
+    {
+     "x": 87,
+     "y": -40
+    },
+    {
+     "x": 53,
+     "y": -40
+    },
+    {
+     "x": 50,
+     "y": -43
+    },
+    {
+     "x": 50,
+     "y": -97
+    }
+   ],
+   "bulges": [
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503
+   ],
+   "layer": "고정 바",
+   "height": 4,
+   "edgeTop": 1
+  },
+  {
+   "id": "enc1f",
+   "type": "rect",
+   "a": {
+    "x": 50,
+    "y": -100
+   },
+   "b": {
+    "x": 90,
+    "y": -94
+   },
+   "elevation": 6,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 50,
+     "y": -100
+    },
+    "b": {
+     "x": 90,
+     "y": -100
+    }
+   },
+   "layer": "고정 바"
+  },
+  {
+   "id": "enc1g",
+   "type": "rect",
+   "a": {
+    "x": 49,
+    "y": -100
+   },
+   "b": {
+    "x": 91,
+    "y": -97.8
+   },
+   "elevation": 6,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 49,
+     "y": -100
+    },
+    "b": {
+     "x": 91,
+     "y": -100
+    }
+   },
+   "layer": "고정 바",
+   "solidOp": "cut"
+  },
+  {
+   "id": "enc1h",
+   "type": "rect",
+   "a": {
+    "x": 50,
+    "y": -46
+   },
+   "b": {
+    "x": 90,
+    "y": -40
+   },
+   "layer": "고정 바",
+   "height": 9,
+   "edgeTop": 1
+  },
+  {
+   "id": "enc1i",
+   "type": "rect",
+   "a": {
+    "x": 56,
+    "y": -72
+   },
+   "b": {
+    "x": 84,
+    "y": -70
+   },
+   "layer": "고정 바",
+   "elevation": 4,
+   "height": 1.5
+  },
+  {
+   "id": "enc1j",
+   "type": "rect",
+   "a": {
+    "x": 56,
+    "y": -66
+   },
+   "b": {
+    "x": 84,
+    "y": -64
+   },
+   "layer": "고정 바",
+   "elevation": 4,
+   "height": 1.5
+  },
+  {
+   "id": "enc1k",
+   "type": "rect",
+   "a": {
+    "x": 56,
+    "y": -60
+   },
+   "b": {
+    "x": 84,
+    "y": -58
+   },
+   "layer": "고정 바",
+   "elevation": 4,
+   "height": 1.5
+  },
+  {
+   "id": "enc1l",
+   "type": "polyline",
+   "closed": true,
+   "pts": [
+    {
+     "x": 213,
+     "y": -100
+    },
+    {
+     "x": 247,
+     "y": -100
+    },
+    {
+     "x": 250,
+     "y": -97
+    },
+    {
+     "x": 250,
+     "y": -43
+    },
+    {
+     "x": 247,
+     "y": -40
+    },
+    {
+     "x": 213,
+     "y": -40
+    },
+    {
+     "x": 210,
+     "y": -43
+    },
+    {
+     "x": 210,
+     "y": -97
+    }
+   ],
+   "bulges": [
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503,
+    0,
+    0.41421356237309503
+   ],
+   "layer": "고정 바",
+   "height": 4,
+   "edgeTop": 1
+  },
+  {
+   "id": "enc1m",
+   "type": "rect",
+   "a": {
+    "x": 210,
+    "y": -100
+   },
+   "b": {
+    "x": 250,
+    "y": -94
+   },
+   "elevation": 6,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 210,
+     "y": -100
+    },
+    "b": {
+     "x": 250,
+     "y": -100
+    }
+   },
+   "layer": "고정 바"
+  },
+  {
+   "id": "enc1n",
+   "type": "rect",
+   "a": {
+    "x": 209,
+    "y": -100
+   },
+   "b": {
+    "x": 251,
+    "y": -97.8
+   },
+   "elevation": 6,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 209,
+     "y": -100
+    },
+    "b": {
+     "x": 251,
+     "y": -100
+    }
+   },
+   "layer": "고정 바",
+   "solidOp": "cut"
+  },
+  {
+   "id": "enc1o",
+   "type": "rect",
+   "a": {
+    "x": 210,
+    "y": -46
+   },
+   "b": {
+    "x": 250,
+    "y": -40
+   },
+   "layer": "고정 바",
+   "height": 9,
+   "edgeTop": 1
+  },
+  {
+   "id": "enc1p",
+   "type": "rect",
+   "a": {
+    "x": 216,
+    "y": -72
+   },
+   "b": {
+    "x": 244,
+    "y": -70
+   },
+   "layer": "고정 바",
+   "elevation": 4,
+   "height": 1.5
+  },
+  {
+   "id": "enc1q",
+   "type": "rect",
+   "a": {
+    "x": 216,
+    "y": -66
+   },
+   "b": {
+    "x": 244,
+    "y": -64
+   },
+   "layer": "고정 바",
+   "elevation": 4,
+   "height": 1.5
+  },
+  {
+   "id": "enc1r",
+   "type": "rect",
+   "a": {
+    "x": 216,
+    "y": -60
+   },
+   "b": {
+    "x": 244,
+    "y": -58
+   },
+   "layer": "고정 바",
+   "elevation": 4,
+   "height": 1.5
+  },
+  {
+   "id": "enc1s",
+   "type": "text",
+   "p": {
+    "x": 100,
+    "y": 80
+   },
+   "text": "아래 함 300x200x130",
+   "size": 8,
+   "layer": "부품명"
+  },
+  {
+   "id": "enc1t",
+   "type": "text",
+   "p": {
+    "x": 100,
+    "y": 320
+   },
+   "text": "윗뚜껑 300x200x30",
+   "size": 8,
+   "layer": "부품명"
+  },
+  {
+   "id": "enc1u",
+   "type": "text",
+   "p": {
+    "x": 90,
+    "y": -125
+   },
+   "text": "고정 바 40x60 (2개)",
+   "size": 8,
+   "layer": "부품명"
+  }
+ ],
+ "dimStyle": {
+  "textSize": 5,
+  "arrowSize": 3,
+  "precision": 1,
+  "tolPrecision": 3
+ },
+ "layers": [
+  {
+   "name": "0",
+   "color": "#ffffff",
+   "linetype": "continuous",
+   "visible": true
+  },
+  {
+   "name": "아래 함",
+   "color": "#c0c0c0",
+   "linetype": "continuous",
+   "visible": true
+  },
+  {
+   "name": "윗뚜껑",
+   "color": "#00ffff",
+   "linetype": "continuous",
+   "visible": true
+  },
+  {
+   "name": "고정 바",
+   "color": "#ffff00",
+   "linetype": "continuous",
+   "visible": true
+  },
+  {
+   "name": "부품명",
+   "color": "#00ff00",
+   "linetype": "continuous",
+   "visible": true
+  }
+ ],
+ "currentLayer": "0",
+ "ltScale": 1
+}
