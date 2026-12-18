@@ -8,10 +8,12 @@ export interface Clip {
   layers: Layer[];
   /** 붙여넣을 때 커서에 오는 점: 고른 도형 범위의 왼쪽 아래 (AutoCAD COPYCLIP 과 같음) */
   base: Pt;
+  /** 기준점을 직접 고른 복사 (Ctrl+Shift+C, AutoCAD COPYBASE) */
+  picked?: boolean;
 }
 
-/** 고른 도형을 클립보드 내용으로. 고른 게 없으면 null */
-export function makeClip(doc: CadDoc, ids: Set<string>): Clip | null {
+/** 고른 도형을 클립보드 내용으로. base 를 주면 그 점이 기준점. 고른 게 없으면 null */
+export function makeClip(doc: CadDoc, ids: Set<string>, base?: Pt): Clip | null {
   const ents = doc.entities.filter((e) => ids.has(e.id)).map(cloneEntity);
   if (!ents.length) return null;
   let minX = Infinity;
@@ -25,7 +27,7 @@ export function makeClip(doc: CadDoc, ids: Set<string>): Clip | null {
   if (!isFinite(minX)) return null;
   const names = new Set(ents.map((e) => e.layer ?? '0'));
   const layers = doc.layers.filter((l) => names.has(l.name)).map((l) => ({ ...l }));
-  return { ents, layers, base: { x: minX, y: minY } };
+  return base ? { ents, layers, base: { ...base }, picked: true } : { ents, layers, base: { x: minX, y: minY } };
 }
 
 /** 클립보드 도형을 base 가 at 에 오게 옮긴 새 도형들. 치수 연동은 같이 붙여넣은 도형 끼리만 남김 */

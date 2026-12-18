@@ -433,6 +433,18 @@ try {
   if ((await count()) !== nc * 2) fail('잘라낸 것 붙여넣기 ' + await count());
   await page.keyboard.press('Control+z');
   if ((await count()) !== nc) fail('붙여넣기 실행취소');
+  // 기준점 복사: Ctrl+Shift+C → 기준점 0,0 → 붙여넣기 1000,0 이면 x 만 1000 밀린 자리
+  const minX = (e) => Math.min(...e.pts.map((p) => p.x));
+  const px0 = (await ents()).filter((e) => e.type === 'polyline').map(minX);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+Shift+c');
+  await type('0,0');
+  await page.keyboard.press('Control+v');
+  await type('1000,0');
+  if ((await count()) !== nc * 2) fail('기준점 복사 개수 ' + await count());
+  const px1 = (await ents()).filter((e) => e.type === 'polyline').map(minX);
+  if (!px0.every((x) => px1.some((y) => Math.abs(y - x - 1000) < 1e-6))) fail('기준점 복사 위치 ' + JSON.stringify([px0, px1]));
+  console.log('기준점 복사', px0.length);
 
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');

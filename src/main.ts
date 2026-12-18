@@ -24,23 +24,23 @@ import { APP_VERSION, checkForUpdate, setupInstall, setupUpdates } from './pwa';
 
 type Tool =
   | 'select' | 'line' | 'polyline' | 'rect' | 'circle' | 'arc' | 'text' | 'dim' | 'adim' | 'rdim' | 'ddim'
-  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join' | 'paste' | 'gtol' | 'datum';
+  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join' | 'paste' | 'copybase' | 'gtol' | 'datum';
 
 const TOOL_NAMES: Record<Tool, string> = {
   select: '선택', line: '선', polyline: '연속선', rect: '사각형', circle: '원', arc: '호', text: '글자',
   dim: '선형 치수', adim: '정렬 치수', rdim: '반지름 치수', ddim: '지름 치수', move: '이동', copy: '복사',
-  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합', paste: '붙여넣기', gtol: '기하공차', datum: '데이텀',
+  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합', paste: '붙여넣기', copybase: '기준점 복사', gtol: '기하공차', datum: '데이텀',
 };
 
 /** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
 const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views' | 'sheet' | 'section'> = {
   l: 'line', line: 'line', pl: 'polyline', p: 'polyline', rec: 'rect', r: 'rect', c: 'circle', ci: 'circle', a: 'arc', arc: 'arc',
-  t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim', tol: 'gtol', tolerance: 'gtol', datum: 'datum',
+  t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim', tol: 'gtol', tolerance: 'gtol', datum: 'datum', copybase: 'copybase',
   m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
   x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views', sheet: 'sheet', sec: 'section', section: 'section',
 };
 /** 명령 전에 객체를 먼저 골라야 하는 명령 */
-const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'explode', 'join'];
+const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'explode', 'join', 'copybase'];
 
 const AUTOSAVE_KEY = 'mycad.autosave.v1';
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -414,7 +414,8 @@ function updatePrompt() {
     case 'datum':
       p = n === 0 ? `${TOOL_NAMES[tool]}: 가리킬 곳(지시선 끝) 클릭` : `${TOOL_NAMES[tool]}: ${tool === 'gtol' ? '틀' : '기호'} 놓을 곳 클릭 (Enter 는 지시선 없이 그 자리에)`;
       break;
-    case 'paste': p = `붙여넣기: 삽입점 (${pasting?.ents.length ?? 0}개, 기준은 왼쪽 아래, x,y 입력 가능, Esc 취소)`; break;
+    case 'paste': p = `붙여넣기: 삽입점 (${pasting?.ents.length ?? 0}개, 기준은 ${pasting?.picked ? '복사할 때 고른 점' : '왼쪽 아래'}, x,y 입력 가능, Esc 취소)`; break;
+    case 'copybase': p = '기준점 복사: 기준점 클릭 (x,y 입력 가능, 붙여넣을 때 이 점이 커서에 옴)'; break;
   }
   promptEl.textContent = p;
 }
@@ -562,6 +563,12 @@ function pushPoint(p: Pt) {
         // 복사는 같은 기준점으로 계속
       }
       break;
+    case 'copybase': {
+      const c = makeClip(doc, selection, p);
+      setTool('select');
+      if (c) storeClip(c, false);
+      return;
+    }
     case 'paste': {
       if (!pasting) return setTool('select');
       const c = pasting;
@@ -1148,7 +1155,7 @@ function renderProps() {
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
         <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름 · TOL 기하공차 · DATUM 데이텀<br/>
         <b>수정</b> M 이동 · CO 복사 · RO 회전 · MI 대칭 · O 간격띄우기 · TR 자르기 · EX 연장 · F 모깎기 · X 분해 · J 결합 · E 삭제<br/>
-        <b>클립보드</b> Ctrl+C 복사 · Ctrl+X 잘라내기 · Ctrl+V 붙여넣기 (고른 도형의 왼쪽 아래가 커서에 와요. 클릭하거나 좌표 입력, 다른 도면에도 붙여요)<br/>
+        <b>클립보드</b> Ctrl+C 복사 · Ctrl+Shift+C(COPYBASE) 기준점 골라 복사 · Ctrl+X 잘라내기 · Ctrl+V 붙여넣기 (기준점, 없으면 고른 도형의 왼쪽 아래가 커서에 와요. 클릭하거나 좌표 입력, 다른 도면에도 붙여요. 터치 모드는 아래 복사/붙여넣기 버튼)<br/>
         <b>보기</b> Z 전체보기 · LA 레이어 · Ctrl+F 글자 찾기 · <b>넓게</b> 버튼은 메뉴를 숨기고 도면만 크게 (위 오른쪽 <b>메뉴</b>로 되돌리기)<br/><br/>
         <b>색·선 종류</b> 도형을 선택하면 오른쪽에서 레이어, 색, 선 종류를 바꿀 수 있어요. 치수는 글자 크기도 따로 바꿀 수 있어요<br/><br/>
         <b>공차</b> 치수를 고르면 오른쪽 <b>공차</b>에서 ± 대칭, 위/아래 편차, 한계 치수, 이론적 정확 치수(상자), 끼워맞춤 기호(H7, g6)를 넣어요. 모든 치수의 기본값은 <b>치수 설정</b>에서<br/>
@@ -1747,10 +1754,14 @@ function deleteSelection() {
 function copySelection(cut: boolean) {
   const c = selection.size ? makeClip(doc, selection) : null;
   if (!c) return toast(`${cut ? '잘라낼' : '복사할'} 객체를 먼저 선택하세요`);
+  storeClip(c, cut);
+}
+
+function storeClip(c: Clip, cut: boolean) {
   clip = c;
   saveClip(c);
   if (cut) deleteSelection();
-  toast(`${c.ents.length}개를 ${cut ? '잘라냈어요' : '복사했어요'} (Ctrl+V 로 붙여넣기)`);
+  toast(`${c.ents.length}개를 ${cut ? '잘라냈어요' : '복사했어요'} (${document.body.classList.contains('touch') ? '붙여넣기 버튼' : 'Ctrl+V'} 로 붙여넣기)`);
 }
 
 /** Ctrl+V: 커서를 따라다니는 미리보기, 클릭(또는 좌표 입력)한 곳에 붙여넣기 */
@@ -2024,6 +2035,7 @@ window.addEventListener('keydown', (ev) => {
     else if (k === 'f' || ev.code === 'KeyF') { ev.preventDefault(); openFind(); }
     else if (!inOther && !inCmd && k === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
     else if (!inOther && !inCmd && k === 'y') { ev.preventDefault(); redo(); }
+    else if (!inOther && !inCmd && ev.shiftKey && (k === 'c' || ev.code === 'KeyC')) { ev.preventDefault(); setTool('copybase'); }
     else if (!inOther && !inCmd && (k === 'c' || k === 'x' || ev.code === 'KeyC' || ev.code === 'KeyX')) { ev.preventDefault(); copySelection(k === 'x' || ev.code === 'KeyX'); }
     else if (!inOther && !inCmd && (k === 'v' || ev.code === 'KeyV')) { ev.preventDefault(); startPaste(); }
     else if (!inOther && !inCmd && k === 'a') { ev.preventDefault(); visEnts().forEach((e) => selection.add(e.id)); renderProps(); draw(); }
@@ -2121,6 +2133,8 @@ document.addEventListener('click', (ev) => {
       break;
     }
     case 'undo': undo(); break;
+    case 'copy-clip': copySelection(false); break;
+    case 'paste-clip': startPaste(); break;
     case 'redo': redo(); break;
     case 'fit': fitView(); break;
     case 'delete': deleteSelection(); break;

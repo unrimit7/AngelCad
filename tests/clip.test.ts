@@ -26,6 +26,13 @@ describe('클립보드', () => {
     expect(c.layers.map((l) => l.name)).toEqual(['0', '부품']);
   });
 
+  it('기준점을 고른 복사는 그 점이 기준', () => {
+    const c = makeClip(setup(), new Set(['l1']), P(50, 20))!;
+    expect(c.base).toEqual(P(50, 20));
+    expect(c.picked).toBe(true);
+    expect((pasteClip(c, P(0, 0))[0] as { b: unknown }).b).toEqual(P(0, 0));
+  });
+
   it('고른 게 없으면 null', () => {
     expect(makeClip(setup(), new Set())).toBeNull();
   });

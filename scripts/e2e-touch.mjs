@@ -98,6 +98,13 @@ try {
   await drag({ x: g.x + 2, y: g.y + 10 }, gTo);
   e = await ents();
   if (Math.abs(e[0].a.x + 20) > 0.5) fail('그립 끌기 ' + JSON.stringify(e[0]));
+  // 터치 복사/붙여넣기 버튼: 선택한 선을 복사해서 탭한 곳에 붙임
+  const nBefore = (await ents()).length;
+  await page.click('[data-act="copy-clip"]');
+  await page.click('[data-act="paste-clip"]');
+  await tapW(0, 30);
+  if ((await ents()).length !== nBefore + 1) fail('터치 붙여넣기 ' + (await ents()).length);
+  await page.click('[data-act="undo"]:visible');
   // 빈 곳 탭: 선택 해제
   await tapW(-5, 25);
   if ((await page.evaluate(() => window.__mycad.selection())).length) fail('빈 곳 탭 선택 해제');

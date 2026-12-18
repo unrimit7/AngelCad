@@ -11,7 +11,7 @@
 ## 현재 상태 (초안 v0.1)
 - 스택: Vite 8 + TypeScript (프레임워크 없음), three.js(3D 만, 동적 import), vite-plugin-pwa
 - 빌드 크기: 2D 본체 JS 약 34KB, 3D 청크 약 590KB(3D 열 때만 로드)
-- 테스트: `npm test` 159개 통과 (2026-12-18 기준), `scripts/e2e.mjs` 브라우저 시나리오 통과 (그리기, 스냅 치수, 높이 입력, 3D 분할, 4종 내보내기, 자동 저장 복원, 편집 명령, 레이어, 그립, 치수 연동, DXF 불러오기)
+- 테스트: `npm test` 160개 통과 (2026-12-18 기준), `scripts/e2e.mjs` 브라우저 시나리오 통과 (그리기, 스냅 치수, 높이 입력, 3D 분할, 4종 내보내기, 자동 저장 복원, 편집 명령, 레이어, 그립, 치수 연동, DXF 불러오기)
 - 배포: 배포 설정은 루트의 `github-pages-deploy.yml` 에 있음 (원격 도구로는 `.github` 폴더에 쓸 수 없어서). 저장소 만들 때 `.github/workflows/deploy.yml` 로 옮길 것. main push 시 GitHub Pages 배포. **GitHub 저장소는 아직 없음**.
 - PC(D:\Tool\MyCAD)에는 파일만 복사됨. `npm install`, git init 은 아직 안 함.
 
@@ -139,7 +139,9 @@
 - 기준점은 고른 도형 범위(치수 글자 포함)의 왼쪽 아래. 붙여넣기는 'paste' 도구: 커서를 따라 미리보기, 클릭 또는 좌표 입력한 곳에 놓고 붙인 도형을 선택. Esc/오른쪽 클릭 취소, Enter 로 다시 붙여넣기
 - 내용은 localStorage `angelcad.clipboard` 에도 저장해 다른 탭·새 도면에도 붙음. 없는 레이어는 같이 만들어 줌
 - 새 id 로 만들고, 치수 연동은 같이 붙인 도형 사이만 남김. 투상도/시트 표시(view, sheet)는 지워 보통 도형으로
-- 남은 것: 기준점 지정 복사(Ctrl+Shift+C), 원래 좌표에 붙여넣기, 터치 모드 버튼, 시스템 클립보드(다른 프로그램)와 주고받기
+- 기준점 복사 (2026-12-18): Ctrl+Shift+C 또는 COPYBASE → 'copybase' 도구(NEEDS_SEL, 고른 게 없으면 먼저 고르기) → 클릭/좌표 입력한 점이 기준. `makeClip(doc, ids, base)` 의 Clip.picked 로 붙여넣기 안내 문구가 바뀜
+- 터치 모드 아래쪽 '복사'(기준은 왼쪽 아래)/'붙여넣기' 버튼 (data-act copy-clip/paste-clip). 휴대폰 폭에서는 아래 줄이 넘쳐 옆으로 밀어야 보임
+- 남은 것: 원래 좌표에 붙여넣기, 시스템 클립보드(다른 프로그램)와 주고받기
 
 ## 치수 공차와 기하공차 (2026-12-18)
 - 치수 공차: 치수(dim, rdim)의 `tol: DimTol` { mode: none/sym/dev/limits/basic, upper, lower(부호 있는 편차, ISO es/ei), fit(H7 등) }. 없으면 `dimStyle.tol`(치수 설정의 기본 공차)을 따름. 치수별 '없음'이 기본값보다 우선
