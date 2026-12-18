@@ -86,8 +86,25 @@ export function defaultAxis(e: Entity): { a: Pt; b: Pt } {
   return { a: { x, y }, b: { x, y: y + 1 } };
 }
 
-/** 도형 하나를 3D 솔리드로. 만들 수 없으면 null */
+/** 도형 하나를 3D 솔리드로 (기울기 적용). 만들 수 없으면 null */
 function solidOf(M: ManifoldToplevel, e: Entity, trash: { delete(): void }[], warnings: string[]): Manifold | null {
+  const s = solidUpright(M, e, trash, warnings);
+  const tilt = e.tilt ?? 0;
+  if (!s || Math.abs(tilt) < 1e-9) return s;
+  // 바닥 가운데를 중심으로: 기울일 방향을 +x 로 돌려놓고 y 축으로 기울인 뒤 되돌림 (윗부분이 그 방향으로 눕는다)
+  const bb = s.boundingBox();
+  const px = (bb.min[0] + bb.max[0]) / 2, py = (bb.min[1] + bb.max[1]) / 2, pz = bb.min[2];
+  const dir = e.tiltDir ?? 0;
+  const steps = [s.translate(-px, -py, -pz)];
+  steps.push(steps[steps.length - 1].rotate(0, 0, -dir));
+  steps.push(steps[steps.length - 1].rotate(0, tilt, 0));
+  steps.push(steps[steps.length - 1].rotate(0, 0, dir));
+  steps.push(steps[steps.length - 1].translate(px, py, pz));
+  trash.push(...steps.slice(0, -1));
+  return steps[steps.length - 1];
+}
+
+function solidUpright(M: ManifoldToplevel, e: Entity, trash: { delete(): void }[], warnings: string[]): Manifold | null {
   if (!isClosedShape(e)) return null;
   const z0 = e.elevation ?? 0;
   if (e.type === 'circle' && e.sphere) {

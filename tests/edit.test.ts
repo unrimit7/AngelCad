@@ -228,3 +228,11 @@ describe('한글 자판으로 친 명령어', () => {
     expect(hangulToKeys('l')).toBe('l');
   });
 });
+
+describe('기울인 솔리드 회전/대칭', () => {
+  it('도형을 돌리면 기울 방향도 같이 돈다', () => {
+    const e = { id: 'r', type: 'rect', a: { x: 0, y: 0 }, b: { x: 10, y: 10 }, height: 5, tilt: 20, tiltDir: 0 } as const;
+    expect((transformEntity({ ...e }, rotation({ x: 0, y: 0 }, Math.PI / 2)) as { tiltDir?: number }).tiltDir).toBeCloseTo(90, 6);
+    expect((transformEntity({ ...e, tiltDir: 30 }, mirror({ x: 0, y: 0 }, { x: 0, y: 1 })) as { tiltDir?: number }).tiltDir).toBeCloseTo(150, 6);
+  });
+});

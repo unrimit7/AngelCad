@@ -1405,6 +1405,11 @@ function renderProps() {
       num('edgeBottom', '아랫면 모서리', s0.edgeBottom ?? 0);
     }
     num('elevation', '바닥 Z', s0.elevation ?? 0);
+    num('tilt', '기울기(°)', s0.tilt ?? 0);
+    if (s0.tilt) {
+      num('tiltDir', '기울 방향(°)', s0.tiltDir ?? 0);
+      fields.push(`<div class="field"><span class="muted wide">기울 방향: 윗부분이 눕는 쪽. 0 오른쪽, 90 뒤(위쪽), 180 왼쪽, 270 앞(아래쪽). 바닥 가운데를 중심으로 기울어요</span></div>`);
+    }
   }
   fields.push(`<div class="sec"><button data-act="delete">삭제</button></div>`);
   el.innerHTML = `<h4>${title}</h4>${fields.join('')}`;
@@ -1475,6 +1480,19 @@ function applyProp(key: string, input: HTMLInputElement) {
         if (e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'gtol') continue;
         if (v > 0) e.textSize = v;
         else delete e.textSize;
+      }
+      return;
+    }
+    if (key === 'tilt' || key === 'tiltDir') {
+      if (isNaN(v)) return;
+      for (const e of sel) {
+        if (!isClosedShape(e)) continue;
+        if (key === 'tiltDir') e.tiltDir = ((v % 360) + 360) % 360;
+        else if (Math.abs(v) > 1e-9) e.tilt = Math.max(-180, Math.min(180, v));
+        else {
+          delete e.tilt;
+          delete e.tiltDir;
+        }
       }
       return;
     }

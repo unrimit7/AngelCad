@@ -112,6 +112,23 @@ describe('3D 솔리드', () => {
     expect(h.volume).toBeCloseTo(torus.volume, 0);
   });
 
+  it('기울기: 바닥 가운데를 중심으로 윗부분이 기울 방향으로 눕는다', () => {
+    const r = buildSolid(M, docOf({ ...box, tilt: 90 }))!;
+    expect(r.volume).toBeCloseTo(8000, 3);
+    expect(r.box.min[0]).toBeCloseTo(20, 3);
+    expect(r.box.max[0]).toBeCloseTo(30, 3);
+    expect(r.box.min[2]).toBeCloseTo(-20, 3);
+    const back = buildSolid(M, docOf({ ...box, tilt: 90, tiltDir: 90 }))!;
+    expect(back.box.min[1]).toBeCloseTo(10, 3);
+    expect(back.box.max[1]).toBeCloseTo(20, 3);
+    // 30° 기울인 눌린 공: 부피는 같고 높이는 줄어듦
+    const ball: Entity = { id: 's', type: 'circle', c: { x: 0, y: 0 }, r: 15, sphere: true, ballHeight: 10 };
+    const up = buildSolid(M, docOf(ball))!, tilted = buildSolid(M, docOf({ ...ball, tilt: 30, tiltDir: 45 }))!;
+    expect(tilted.volume).toBeCloseTo(up.volume, 1);
+    expect(tilted.box.max[2] - tilted.box.min[2]).toBeGreaterThan(10.5);
+    expect(isWatertight(tilted.mesh)).toBe(true);
+  });
+
   it('반원(호+지름선)을 결합(J)한 뒤 회전체로 돌리면 공', () => {
     const arc: Entity = { id: 'a', type: 'arc', c: { x: 0, y: 0 }, r: 10, a0: -Math.PI / 2, a1: Math.PI / 2 };
     const dia: Entity = { id: 'l', type: 'line', a: { x: 0, y: 10 }, b: { x: 0, y: -10 } };
