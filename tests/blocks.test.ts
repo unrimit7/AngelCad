@@ -1,0 +1,84 @@
+// 블록 만들기, 삽입 변환(회전·대칭), 분해, 다시 정의, DXF BLOCKS/INSERT 내보내기 테스트
+import { describe, expect, it } from 'vitest';
+import { docBlocks, makeBlock, newInsert, nextBlockName, redefine } from '../src/blocks';
+import { entityPrims, snapPoints, translateEntity } from '../src/geom';
+import { explodeEntity, mirror, rotation, transformEntity } from '../src/edit';
+import { newDoc, type Entity, type InsertEnt, type LineEnt } from '../src/model';
+import { toDXF } from '../src/export';
+import { parseDXF } from '../src/dxf';
+
+const P = (x: number, y: number) => ({ x, y });
+const close = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+  expect(a.x).toBeCloseTo(b.x, 6);
+  expect(a.y).toBeCloseTo(b.y, 6);
+};
+
+function setup() {
+  const doc = newDoc();
+  doc.entities.push(
+    { id: 'l', type: 'line', a: P(10, 10), b: P(20, 10) },
+    { id: 'c', type: 'circle', c: P(10, 10), r: 2 },
+    { id: 'x', type: 'line', a: P(0, 0), b: P(1, 1) },
+  );
+  return doc;
+}
+
+describe('블록', () => {
+  it('고른 도형이 기준점 기준 블록 하나로 바뀜', () => {
+    const doc = setup();
+    const ins = makeBlock(doc, new Set(['l', 'c']), P(10, 10), '볼트');
+    expect(doc.entities.map((e) => e.type)).toEqual(['insert', 'line']);
+    expect(ins.p).toEqual(P(10, 10));
+    expect((ins.ents[0] as LineEnt).a).toEqual(P(0, 0));
+    // 그리면 원래 자리
+    const seg = entityPrims(ins, doc.dimStyle).find((p) => p.kind === 'seg');
+    expect(seg?.kind === 'seg' && seg.b).toEqual(P(20, 10));
+    expect(docBlocks(doc).map((b) => b.name)).toEqual(['볼트']);
+  });
+
+  it('회전·대칭한 삽입의 그림과 분해 결과가 같은 자리', () => {
+    const doc = setup();
+    const ins = makeBlock(doc, new Set(['l', 'c']), P(10, 10), 'b');
+    let e: Entity = transformEntity(ins, rotation(P(10, 10), Math.PI / 2));
+    expect((e as InsertEnt).angle).toBeCloseTo(Math.PI / 2);
+    let seg = entityPrims(e, doc.dimStyle).find((p) => p.kind === 'seg')!;
+    close(seg.kind === 'seg' ? seg.b : P(0, 0), P(10, 20));
+    // 세로축 대칭: 선 끝이 왼쪽으로
+    e = transformEntity(ins, mirror(P(10, 0), P(10, 1)));
+    expect((e as InsertEnt).flip).toBe(true);
+    seg = entityPrims(e, doc.dimStyle).find((p) => p.kind === 'seg')!;
+    close(seg.kind === 'seg' ? seg.b : P(0, 0), P(0, 10));
+    const parts = explodeEntity(e, doc.dimStyle)!;
+    close((parts[0] as LineEnt).b, P(0, 10));
+    // 대칭 두 번이면 원래대로
+    const back = transformEntity(e, mirror(P(10, 0), P(10, 1))) as InsertEnt;
+    expect(back.flip).toBeFalsy();
+    expect(Math.abs(Math.sin(back.angle ?? 0))).toBeLessThan(1e-9);
+  });
+
+  it('이동, 스냅점, 다시 정의', () => {
+    const doc = setup();
+    const ins = makeBlock(doc, new Set(['l']), P(10, 10), 'b');
+    const moved = translateEntity(ins, P(5, 0)) as InsertEnt;
+    expect(moved.p).toEqual(P(15, 10));
+    expect(snapPoints(moved).some((s) => s.p.x === 25 && s.p.y === 10)).toBe(true);
+    doc.entities.push(newInsert({ name: 'b', ents: ins.ents }, P(100, 0)));
+    redefine(doc, 'b', [{ id: 'n', type: 'circle', c: P(0, 0), r: 1 }]);
+    expect(doc.entities.filter((e) => e.type === 'insert').every((e) => e.type === 'insert' && e.ents[0].type === 'circle')).toBe(true);
+    expect(nextBlockName(['블록1', '블록2'])).toBe('블록3');
+  });
+
+  it('DXF 는 BLOCKS 의 블록과 INSERT, 다시 불러오면 같은 자리 도형', () => {
+    const doc = setup();
+    const ins = makeBlock(doc, new Set(['l', 'c']), P(10, 10), 'BOLT');
+    doc.entities.push({ ...transformEntity(newInsert({ name: 'BOLT', ents: ins.ents }, P(50, 50)), rotation(P(50, 50), Math.PI / 2)) });
+    const dxf = toDXF(doc);
+    expect(dxf).toContain('BLOCKS');
+    expect(dxf.match(/\r\nINSERT\r\n/g)).toHaveLength(2);
+    const back = parseDXF(dxf).doc;
+    const lines = back.entities.filter((e): e is LineEnt => e.type === 'line');
+    // 원래 선 (10,10)-(20,10), 남은 선, 회전한 블록의 선 (50,50)-(50,60)
+    expect(lines.some((l) => Math.abs(l.b.x - 20) < 1e-6 && Math.abs(l.b.y - 10) < 1e-6)).toBe(true);
+    expect(lines.some((l) => Math.abs(l.b.x - 50) < 1e-6 && Math.abs(l.b.y - 60) < 1e-6)).toBe(true);
+  });
+});

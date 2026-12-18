@@ -63,6 +63,8 @@ export function gripsOf(e: Entity): Grip[] {
       return [{ ref: 'ctr', p: e.c }, { ref: 'tip', p: polar(e.c, e.r, e.angle) }];
     case 'gtol':
       return e.tip ? [{ ref: 'p', p: e.p }, { ref: 'tip', p: e.tip }] : [{ ref: 'p', p: e.p }];
+    case 'insert':
+      return [{ ref: 'p', p: e.p }];
   }
 }
 
@@ -146,5 +148,7 @@ export function moveGrip(e: Entity, ref: string, p: Pt): Entity {
       return dist(e.c, p) > 1e-9 ? { ...e, angle: Math.atan2(p.y - e.c.y, p.x - e.c.x) } : e;
     case 'gtol':
       return ref === 'tip' ? { ...e, tip: P } : { ...e, p: P };
+    case 'insert':
+      return { ...e, p: P };
   }
 }

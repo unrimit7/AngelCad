@@ -1,8 +1,8 @@
 // 수정 명령의 계산: 호 만들기, 자르기, 연장, 간격띄우기, 모깎기, 회전, 대칭, 분해, 결합
-import { newId, styleOf, type ArcEnt, type DimStyle, type Entity, type LineEnt, type PolylineEnt, type Pt } from './model';
+import { cloneEntity, newId, styleOf, type ArcEnt, type DimStyle, type Entity, type LineEnt, type PolylineEnt, type Pt } from './model';
 import { add, dist, dot, mul, norm, perp, sub } from './vec';
 import {
-  cross, curveDist, curveEnd, curveParam, curvePoint, curveStart, curvesOf, curvesToPoly, intersectParams, isLoop,
+  cross, curveDist, insertMap, curveEnd, curveParam, curvePoint, curveStart, curvesOf, curvesToPoly, intersectParams, isLoop,
   nearestRawPoint, normAng, reverseCurve, subCurve, sweepBulge, TAU, type Curve,
 } from './curve';
 import { entityPrims, shapePts } from './geom';
@@ -346,6 +346,14 @@ function transformBody(e: Entity, x: Xform): Entity {
     case 'gtol':
       // 기하공차 틀은 늘 가로로 (위치와 지시선 끝만 옮김)
       return { ...e, p: P(e.p), ...(e.tip ? { tip: P(e.tip) } : {}) };
+    case 'insert': {
+      // 블록 x 축 방향을 옮긴 뒤, 뒤집힘이 바뀌었으면 각도를 그만큼 보정
+      const th = e.angle ?? 0;
+      const d = x.ang(e.flip ? th + Math.PI : th);
+      const flip = !!e.flip !== x.flip;
+      const angle = normAng(flip ? d - Math.PI : d);
+      return { ...e, p: P(e.p), angle, flip: flip || undefined };
+    }
   }
 }
 
@@ -359,6 +367,11 @@ export function explodeEntity(e: Entity, st: DimStyle): Entity[] | null {
         ? ({ id: newId(), type: 'line', a: c.a, b: c.b, ...styleOf(e) } as Entity)
         : ({ id: newId(), type: 'arc', c: c.c, r: c.r, a0: c.sw > 0 ? c.st : c.st + c.sw, a1: c.sw > 0 ? c.st + c.sw : c.st, ...styleOf(e) } as Entity),
     );
+  }
+  if (e.type === 'insert') {
+    // 블록 안 도형을 도면 좌표로 (원래 레이어/색 그대로, 새 id)
+    const m = insertMap(e);
+    return e.ents.map((c) => ({ ...transformEntity(cloneEntity(c), m), id: newId() }));
   }
   if (e.type === 'dim' || e.type === 'rdim' || e.type === 'gtol') {
     return entityPrims(e, st).map((p): Entity => {

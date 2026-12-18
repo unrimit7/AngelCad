@@ -260,7 +260,18 @@ export interface GTolEnt extends Base {
   textSize?: number;
 }
 
-export type Entity = LineEnt | PolylineEnt | RectEnt | CircleEnt | ArcEnt | TextEnt | DimEnt | RadDimEnt | GTolEnt;
+/** 블록 삽입: 블록 도형(기준점이 0,0 인 블록 좌표)을 p 에 놓음. 대칭(flip)은 블록 x 를 뒤집은 뒤 angle 만큼 회전.
+ *  같은 이름의 삽입은 같은 모양 (블록을 다시 정의하면 모두 바뀜) */
+export interface InsertEnt extends Base {
+  type: 'insert';
+  name: string;
+  p: Pt;
+  angle?: number;
+  flip?: boolean;
+  ents: Entity[];
+}
+
+export type Entity = LineEnt | PolylineEnt | RectEnt | CircleEnt | ArcEnt | TextEnt | DimEnt | RadDimEnt | GTolEnt | InsertEnt;
 
 export interface DimStyle {
   textSize: number;

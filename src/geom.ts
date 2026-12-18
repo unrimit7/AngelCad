@@ -1,9 +1,9 @@
-import { baselineShift, isVisible, textWidth, type TextAlign, type TextVAlign, type CadDoc, type DimEnt, type DimStyle, type DimTol, type Entity, type Pt, type RadDimEnt } from './model';
+import { baselineShift, isVisible, textWidth, type TextAlign, type TextVAlign, type CadDoc, type DimEnt, type DimStyle, type DimTol, type Entity, type InsertEnt, type Pt, type RadDimEnt } from './model';
 
 import { gtolPrims } from './gtol';
 import { fitDeviations } from './iso286';
 import { add, dist, dot, len, mid, mul, norm, perp, polar, sub } from './vec';
-import { curveEnd, curveParam, curvePoint, curveStart, curvesOf, intersectParams, intersectPoints, isLoop, tessellate, type Curve } from './curve';
+import { curveEnd, curveParam, curvePoint, curveStart, curvesOf, insertMap, intersectParams, intersectPoints, isLoop, tessellate, type Curve } from './curve';
 export * from './vec';
 
 export function distToSeg(p: Pt, a: Pt, b: Pt): number {
@@ -252,7 +252,27 @@ export function entityPrims(e: Entity, st: DimStyle): Prim[] {
       return radDimPrims(e, e.textSize ? { ...st, textSize: e.textSize } : st);
     case 'gtol':
       return gtolPrims(e, e.textSize ?? st.textSize);
+    case 'insert':
+      return insertPrims(e, st);
   }
+}
+
+/** 블록 삽입: 블록 도형의 그리기 요소를 도면 좌표로. 대칭이어도 글자는 뒤집지 않고 맞춤만 좌우 바꿈 */
+function insertPrims(e: InsertEnt, st: DimStyle): Prim[] {
+  const m = insertMap(e);
+  const flipAlign = (a?: TextAlign): TextAlign => (a === 'right' ? 'left' : a === 'center' ? 'center' : 'right');
+  return e.ents.flatMap((c) => entityPrims(c, st)).map((p): Prim => {
+    switch (p.kind) {
+      case 'seg':
+        return { ...p, a: m.p(p.a), b: m.p(p.b) };
+      case 'poly':
+        return { ...p, pts: p.pts.map(m.p) };
+      case 'circle':
+        return { ...p, c: m.p(p.c) };
+      case 'text':
+        return { ...p, p: m.p(p.p), angle: (e.angle ?? 0) + p.angle, ...(m.flip ? { align: flipAlign(p.align) } : {}) };
+    }
+  });
 }
 
 // ---------- 경계 상자 ----------
@@ -355,6 +375,11 @@ export function snapPoints(e: Entity): SnapPt[] {
     for (let k = 0; k < 4; k++) out.push({ p: polar(e.c, e.r, (k * Math.PI) / 2), kind: 'quad' });
   }
   if (e.type === 'text') out.push({ p: e.p, kind: 'end' });
+  if (e.type === 'insert') {
+    // 블록 안 도형의 스냅점 + 삽입점
+    const m = insertMap(e);
+    return [{ p: e.p, kind: 'end' }, ...e.ents.flatMap(snapPoints).map((s) => ({ ...s, p: m.p(s.p) }))];
+  }
   return out;
 }
 
@@ -409,6 +434,8 @@ function translateBody(e: Entity, d: Pt): Entity {
       return { ...e, c: t(e.c) };
     case 'gtol':
       return { ...e, p: t(e.p), ...(e.tip ? { tip: t(e.tip) } : {}) };
+    case 'insert':
+      return { ...e, p: t(e.p) };
   }
 }
 

@@ -486,6 +486,24 @@ try {
   await page.screenshot({ path: 'scripts/shot-bom.png' });
   console.log('부품표', JSON.stringify(bom.rows));
 
+  // ---- 블록: 모따기 선과 나사 원을 골라 B → 기준점 → 이름, I 로 다른 자리에 넣기, DXF 에 INSERT ----
+  await page.keyboard.press('Escape');
+  const pick = (await ents()).filter((e) => (e.type === 'line' && e.a.x === 2000) || (e.type === 'circle' && e.c.x === 2020)).map((e) => e.id);
+  await page.evaluate((ids) => { window.__mycad.selectIds(ids); }, pick);
+  page.once('dialog', (d) => d.accept('볼트구멍'));
+  await type('b');
+  await type('2000,0');
+  const blk = (await ents()).find((e) => e.type === 'insert');
+  if (!blk || blk.name !== '볼트구멍' || blk.ents.length !== 2 || (await ents()).some((e) => pick.includes(e.id))) fail('블록 만들기 ' + JSON.stringify(blk));
+  await type('i');
+  await page.click('#blockList tr:first-child [data-kact="insert"]');
+  await type('2100,100');
+  const inss = (await ents()).filter((e) => e.type === 'insert');
+  if (inss.length !== 2 || inss[1].p.x !== 2100) fail('블록 넣기 ' + JSON.stringify(inss.map((e) => e.p)));
+  const lib = await page.evaluate(() => JSON.parse(localStorage.getItem('angelcad.blocks') ?? '[]').map((b) => b.name));
+  if (!lib.includes('볼트구멍')) fail('블록 모음 저장 ' + lib);
+  console.log('블록', blk.name, inss.length);
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {

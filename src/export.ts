@@ -136,7 +136,8 @@ export function toDXF(doc: CadDoc): string {
   };
   const layerLt = new Map(doc.layers.map((l) => [l.name, ltName(l.linetype, l.dash)]));
   const entLt = new Map<string, string>();
-  for (const e of doc.entities) {
+  const allEnts = (ents: Entity[]): Entity[] => ents.flatMap((e) => (e.type === 'insert' ? [e, ...allEnts(e.ents)] : [e]));
+  for (const e of allEnts(doc.entities)) {
     if (isAnno(e) || (!e.linetype && !e.dash)) continue;
     entLt.set(e.id, ltName(e.linetype ?? layerOf(doc, e).linetype, e.dash));
   }
@@ -197,9 +198,7 @@ export function toDXF(doc: CadDoc): string {
   }
   g(0, 'ENDTAB');
   g(0, 'ENDSEC');
-  g(0, 'SECTION');
-  g(2, 'ENTITIES');
-  for (const e of doc.entities) {
+  const writeEnt = (e: Entity) => {
     const lay = dxfText(layerOf(doc, e).name);
     /** 도형 시작: 종류, 레이어, (레이어와 다르면) 색과 선 종류 */
     const start = (type: string) => {
@@ -218,7 +217,20 @@ export function toDXF(doc: CadDoc): string {
       g(40, e.r);
       g(50, (e.a0 * 180) / Math.PI);
       g(51, (e.a1 * 180) / Math.PI);
-      continue;
+      return;
+    }
+    if (e.type === 'insert') {
+      // 블록 참조: 뒤집힘은 x 배율 -1
+      start('INSERT');
+      g(2, blockName.get(e.name)!);
+      g(10, e.p.x);
+      g(20, e.p.y);
+      g(30, 0);
+      g(41, e.flip ? -1 : 1);
+      g(42, 1);
+      g(43, 1);
+      g(50, ((e.angle ?? 0) * 180) / Math.PI);
+      return;
     }
     if (e.type === 'polyline' && e.bulges?.some((b) => b !== 0)) {
       start('POLYLINE');
@@ -237,7 +249,7 @@ export function toDXF(doc: CadDoc): string {
       });
       g(0, 'SEQEND');
       g(8, lay);
-      continue;
+      return;
     }
     for (const p of entityPrims(e, doc.dimStyle)) {
       if (p.kind === 'seg') {
@@ -306,7 +318,37 @@ export function toDXF(doc: CadDoc): string {
         if (v73) g(73, v73);
       }
     }
+  };
+  // 블록 정의 (같은 이름은 처음 것, 블록 안의 블록도)
+  const defs = new Map<string, Entity[]>();
+  const collect = (ents: Entity[]) => {
+    for (const e of ents) {
+      if (e.type !== 'insert' || defs.has(e.name)) continue;
+      defs.set(e.name, e.ents);
+      collect(e.ents);
+    }
+  };
+  collect(doc.entities);
+  const blockName = new Map([...defs.keys()].map((k, i) => [k, /^[A-Za-z0-9_$-]+$/.test(k) ? k : `BLOCK_${i + 1}`]));
+  g(0, 'SECTION');
+  g(2, 'BLOCKS');
+  for (const [name, ents] of defs) {
+    g(0, 'BLOCK');
+    g(8, '0');
+    g(2, blockName.get(name)!);
+    g(70, 0);
+    g(10, 0);
+    g(20, 0);
+    g(30, 0);
+    g(3, blockName.get(name)!);
+    ents.forEach(writeEnt);
+    g(0, 'ENDBLK');
+    g(8, '0');
   }
+  g(0, 'ENDSEC');
+  g(0, 'SECTION');
+  g(2, 'ENTITIES');
+  doc.entities.forEach(writeEnt);
   g(0, 'ENDSEC');
   g(0, 'EOF');
   return L.join('\r\n') + '\r\n';

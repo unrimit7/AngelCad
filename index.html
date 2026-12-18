@@ -74,6 +74,9 @@
         <button data-tool="balloon" title="품번 풍선 (BALLOON)">①<span>풍선</span></button>
         <button data-tool="bom" title="부품표 (BOM)">▤<span>부품표</span></button>
         <hr />
+        <button data-tool="block" title="블록 만들기 (B)">▣<span>블록</span></button>
+        <button data-act="insert-block" title="블록 넣기 (I)">⊞<span>블록 넣기</span></button>
+        <hr />
         <button data-tool="move" title="이동 (M)">✥<span>이동</span></button>
         <button data-tool="copy" title="복사 (CO)">⧉<span>복사</span></button>
         <button data-tool="rotate" title="회전 (RO)">⟲<span>회전</span></button>
@@ -178,6 +181,11 @@
         <label title="중심선·숨은선의 대시 길이 배율">선 종류 축척 <input id="ltScale" type="number" step="0.1" min="0.01" /></label>
       </div>
       <div class="row"><button data-lact="close" class="primary">닫기</button></div>
+    </dialog>
+    <dialog id="blockDlg">
+      <h3>블록 넣기</h3>
+      <table id="blockTable"><tbody id="blockList"></tbody></table>
+      <div class="row"><button data-kact="close">닫기</button></div>
     </dialog>
     <dialog id="bomDlg">
       <h3>부품표</h3>

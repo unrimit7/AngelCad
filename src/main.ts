@@ -1,7 +1,7 @@
 import './style.css';
 import {
   baselineShift, cloneEntity, textEm, textWidth, DEFAULT_COLOR, effStyle, is3D, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc, TOL_MODES,
-  type CadDoc, type DimTol, type GSym, type GTolEnt, type Entity, type Linetype, type Pt, type SheetSpec,
+  type CadDoc, type DimTol, type GSym, type GTolEnt, type Entity, type InsertEnt, type Linetype, type Pt, type SheetSpec,
 } from './model';
 import {
   boxSelect, dist, docBBox, entityPrims, findSnap, nearestSnap, orthoSnap, fmt, hitTest, mid, ortho, parseCoord,
@@ -10,6 +10,7 @@ import {
 import { BOM_COLS, GSYMS } from './gtol';
 import { fitDeviations } from './iso286';
 import { chamferText, closestOnSeg, nearestEdge, threadText } from './callout';
+import { docBlocks, loadLibrary, makeBlock, newInsert, nextBlockName, putLibrary, saveLibrary, type BlockDef } from './blocks';
 import {
   arc3, arcCSE, asPolyline, explodeEntity, extendEntity, filletAll, filletLines, filletVertex, joinEntities, mirror, offsetEntity,
   pickOn, rotation, sharedVertex, transformEntity, trimEntity, type Xform,
@@ -25,24 +26,24 @@ import { APP_VERSION, checkForUpdate, setupInstall, setupUpdates } from './pwa';
 
 type Tool =
   | 'select' | 'line' | 'polyline' | 'rect' | 'circle' | 'arc' | 'text' | 'dim' | 'adim' | 'rdim' | 'ddim'
-  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join' | 'paste' | 'copybase' | 'gtol' | 'datum' | 'rough' | 'note' | 'chamdim' | 'thread' | 'balloon' | 'bom';
+  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join' | 'paste' | 'copybase' | 'gtol' | 'datum' | 'rough' | 'note' | 'chamdim' | 'thread' | 'balloon' | 'bom' | 'block' | 'insertblk';
 
 const TOOL_NAMES: Record<Tool, string> = {
   select: '선택', line: '선', polyline: '연속선', rect: '사각형', circle: '원', arc: '호', text: '글자',
   dim: '선형 치수', adim: '정렬 치수', rdim: '반지름 치수', ddim: '지름 치수', move: '이동', copy: '복사',
-  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합', paste: '붙여넣기', copybase: '기준점 복사', gtol: '기하공차', datum: '데이텀', rough: '표면 거칠기', note: '지시선', chamdim: '모따기 표기', thread: '나사 표기', balloon: '풍선', bom: '부품표',
+  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합', paste: '붙여넣기', copybase: '기준점 복사', gtol: '기하공차', datum: '데이텀', rough: '표면 거칠기', note: '지시선', chamdim: '모따기 표기', thread: '나사 표기', balloon: '풍선', bom: '부품표', block: '블록 만들기', insertblk: '블록 삽입',
 };
 
 /** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
-const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views' | 'sheet' | 'section'> = {
+const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views' | 'sheet' | 'section' | 'insert'> = {
   l: 'line', line: 'line', pl: 'polyline', p: 'polyline', rec: 'rect', r: 'rect', c: 'circle', ci: 'circle', a: 'arc', arc: 'arc',
   t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim', tol: 'gtol', tolerance: 'gtol', datum: 'datum', copybase: 'copybase',
-  rough: 'rough', le: 'note', leader: 'note', qleader: 'note', dch: 'chamdim', chamferdim: 'chamdim', dth: 'thread', thread: 'thread', balloon: 'balloon', bal: 'balloon', bom: 'bom',
+  rough: 'rough', le: 'note', leader: 'note', qleader: 'note', dch: 'chamdim', chamferdim: 'chamdim', dth: 'thread', thread: 'thread', balloon: 'balloon', bal: 'balloon', bom: 'bom', b: 'block', block: 'block', i: 'insert', insert: 'insert',
   m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
   x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views', sheet: 'sheet', sec: 'section', section: 'section',
 };
 /** 명령 전에 객체를 먼저 골라야 하는 명령 */
-const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'explode', 'join', 'copybase'];
+const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'explode', 'join', 'copybase', 'block'];
 
 const AUTOSAVE_KEY = 'mycad.autosave.v1';
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -68,6 +69,8 @@ let mirrorAsk = false; // 대칭: 원본 삭제 여부 묻는 중
 let lastRough: Pick<GTolEnt, 'rough' | 'text'> = { rough: 'remove', text: 'Ra 1.6' };
 /** 모따기/나사 표기에서 고른 도형으로 만든 글자 (놓을 곳 클릭 전) */
 let calloutText = '';
+/** 블록 삽입 도구가 놓을 블록 */
+let pendingBlock: BlockDef | null = null;
 let lastGtol: Pick<GTolEnt, 'sym' | 'tol' | 'dia' | 'mod' | 'datums'> = { sym: 'position', tol: '0.05', dia: true, datums: ['A'] };
 let clip: Clip | null = null; // Ctrl+C/X 로 담은 도형 (localStorage 에도 저장)
 let pasting: Clip | null = null; // 붙여넣기 중인 내용
@@ -457,6 +460,8 @@ function updatePrompt() {
     case 'thread':
       p = n === 0 ? (tool === 'chamdim' ? '모따기 표기: 모따기 선 클릭' : '나사 표기: 나사 구멍(탭 드릴 또는 호칭 지름 원) 클릭') : `${TOOL_NAMES[tool]} ${calloutText}: 글자 놓을 곳 클릭`;
       break;
+    case 'block': p = '블록 만들기: 기준점 클릭 (x,y 입력 가능, 삽입할 때 이 점이 커서에 와요)'; break;
+    case 'insertblk': p = `블록 삽입 '${pendingBlock?.name ?? ''}': 삽입점 클릭 (x,y 입력 가능, Esc 취소)`; break;
     case 'bom': p = '부품표: 오른쪽 아래 모서리 클릭 (풍선 품번으로 행이 채워져요, 표제란 위에 두면 좋아요)'; break;
     case 'balloon':
     case 'rough':
@@ -517,6 +522,19 @@ function pushPoint(p: Pt) {
     case 'bom':
       placeGtol(p);
       return;
+    case 'block':
+      defineBlock(p);
+      return;
+    case 'insertblk': {
+      if (!pendingBlock) return setTool('select');
+      const ins = newInsert(pendingBlock, p);
+      addEntity(ins);
+      setTool('select');
+      selection = new Set([ins.id]);
+      renderProps();
+      draw();
+      return;
+    }
     case 'balloon':
     case 'rough':
     case 'note':
@@ -784,6 +802,7 @@ function submitCmd() {
   else if (t === 'views') void makeViews();
   else if (t === 'sheet') void openSheet();
   else if (t === 'section') void makeViews(true);
+  else if (t === 'insert') openBlockDlg();
   else if (t) setTool(t);
   else toast(`알 수 없는 명령: ${raw}`);
 }
@@ -955,6 +974,8 @@ function previewEntity(): Entity | null {
       return null;
     case 'bom':
       return newGtol(c, undefined, id);
+    case 'insertblk':
+      return pendingBlock ? newInsert(pendingBlock, c, id) : null;
     case 'gtol':
     case 'datum':
     case 'rough':
@@ -1228,6 +1249,7 @@ function renderProps() {
         <b>단축키</b><br/>
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
         <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름 · TOL 기하공차 · DATUM 데이텀 · ROUGH 표면 거칠기 · DCH 모따기(C1) · DTH 나사(M6) · LE 지시선 글자 · BALLOON 품번 풍선 · BOM 부품표<br/>
+        <b>블록</b> B 만들기 · I 넣기<br/>
         <b>수정</b> M 이동 · CO 복사 · RO 회전 · MI 대칭 · O 간격띄우기 · TR 자르기 · EX 연장 · F 모깎기 · X 분해 · J 결합 · E 삭제<br/>
         <b>클립보드</b> Ctrl+C 복사 · Ctrl+Shift+C(COPYBASE) 기준점 골라 복사 · Ctrl+X 잘라내기 · Ctrl+V 붙여넣기 (기준점, 없으면 고른 도형의 왼쪽 아래가 커서에 와요. 클릭하거나 좌표 입력, 다른 도면에도 붙여요. 터치 모드는 아래 복사/붙여넣기 버튼)<br/>
         <b>보기</b> Z 전체보기 · LA 레이어 · Ctrl+F 글자 찾기 · <b>넓게</b> 버튼은 메뉴를 숨기고 도면만 크게 (위 오른쪽 <b>메뉴</b>로 되돌리기)<br/><br/>
@@ -1235,7 +1257,8 @@ function renderProps() {
         <b>공차</b> 치수를 고르면 오른쪽 <b>공차</b>에서 ± 대칭, 위/아래 편차, 한계 치수, 이론적 정확 치수(상자), 끼워맞춤 기호(H7, g6)를 넣어요. 모든 치수의 기본값은 <b>치수 설정</b>에서<br/>
         <b>기하공차</b>(TOL): 가리킬 곳을 클릭하고 틀 자리를 클릭하면 위치도 틀이 생겨요. 오른쪽에서 기호, 공차, Ø, Ⓜ, 데이텀을 바꿔요. <b>데이텀</b>(DATUM)은 기준면에 A, B, C 기호를 붙여요<br/>
         <b>표면 거칠기</b>(ROUGH): 가리킬 면 클릭 → 기호 자리 클릭 (Enter 는 면 위에 바로). <b>모따기</b>(DCH): 모따기 선을 클릭하면 C1 처럼, <b>나사</b>(DTH): 탭 드릴 원(Ø5)이나 호칭 원(Ø6)을 클릭하면 M6 처럼 글자가 생겨요. 오른쪽에서 '4-M6 깊이 10' 처럼 고쳐요<br/>
-        <b>풍선</b>(BALLOON): 부품 안쪽 클릭 → 풍선 자리 클릭, 품번은 1, 2, 3 … 자동. <b>부품표</b>(BOM): 오른쪽 아래 모서리를 클릭하면 풍선 품번으로 행이 생겨요. 표를 골라 오른쪽 '내용 편집'에서 품명, 재질, 수량을 적어요<br/><br/>
+        <b>풍선</b>(BALLOON): 부품 안쪽 클릭 → 풍선 자리 클릭, 품번은 1, 2, 3 … 자동. <b>부품표</b>(BOM): 오른쪽 아래 모서리를 클릭하면 풍선 품번으로 행이 생겨요. 표를 골라 오른쪽 '내용 편집'에서 품명, 재질, 수량을 적어요<br/>
+        <b>블록</b>(B): 도형을 고르고 B → 기준점 클릭 → 이름. 고른 도형이 블록 하나로 바뀌고 브라우저에 저장돼 다른 도면에서도 I 로 넣어요. 같은 이름으로 다시 만들면 도면의 같은 블록이 모두 바뀌어요. DXF 로 내보내면 CAD 블록(INSERT)으로 나가요<br/><br/>
         버전 ${APP_VERSION} (왼쪽 위 AngelCAD 를 누르면 새 버전 확인)
       </div>`;
     return;
@@ -1280,6 +1303,11 @@ function renderProps() {
         title = { horizontal: '수평 치수', vertical: '수직 치수', aligned: '정렬 치수' }[e.kind];
         num('dimText', '글자 크기', e.textSize ?? doc.dimStyle.textSize);
         fields.push(`<div class="field"><label>도형 연동</label><span class="muted">${e.assoc?.a && e.assoc?.b ? '양 끝' : e.assoc ? '한쪽 끝' : '없음'}</span></div>`);
+        break;
+      case 'insert':
+        title = `블록 '${escHtml(e.name)}' (도형 ${e.ents.length}개)`;
+        num('p.x', 'X', e.p.x); num('p.y', 'Y', e.p.y); num('angd', '각도(°)', ((e.angle ?? 0) * 180) / Math.PI);
+        fields.push(`<div class="field"><label></label><span class="muted">고치려면 X(분해) 후 다시 B 로 같은 이름 블록을 만들면 모두 바뀌어요</span></div>`);
         break;
       case 'rdim':
         title = e.kind === 'radius' ? '반지름 치수' : '지름 치수';
@@ -1505,6 +1533,9 @@ function applyProp(key: string, input: HTMLInputElement) {
       if (key === 'r' && v > 0) e.r = v;
       else if (key === 'a0d') e.a0 = (v * Math.PI) / 180;
       else if (key === 'a1d') e.a1 = (v * Math.PI) / 180;
+      else setPath(e, key, v);
+    } else if (e.type === 'insert') {
+      if (key === 'angd') e.angle = (v * Math.PI) / 180;
       else setPath(e, key, v);
     } else if (e.type === 'text') {
       if (key === 'size' && v > 0) e.size = v;
@@ -2224,6 +2255,7 @@ document.addEventListener('click', (ev) => {
     case 'undo': undo(); break;
     case 'copy-clip': copySelection(false); break;
     case 'bom-edit': openBomDlg(); break;
+    case 'insert-block': openBlockDlg(); break;
     case 'bom-sync': {
       const g = doc.entities.find((e) => selection.has(e.id) && e.type === 'gtol' && e.kind === 'bom');
       if (g?.type === 'gtol') commit(() => (g.rows = bomRowsFromBalloons(g)));
@@ -2438,6 +2470,52 @@ $('#layerTable').addEventListener('change', (ev) => {
   else if (f === 'visible') commit(() => (doc.layers[i].visible = t.checked));
 });
 
+// ---------------- 블록 ----------------
+/** B: 고른 도형을 기준점 p 의 블록으로 바꾸고 블록 모음에도 저장 */
+function defineBlock(p: Pt) {
+  const names = [...docBlocks(doc).map((b) => b.name), ...loadLibrary().map((b) => b.name)];
+  const name = prompt('블록 이름', nextBlockName(names))?.trim();
+  if (!name) return setTool('select');
+  if (names.includes(name) && !confirm(`'${name}' 블록이 이미 있어요. 새 모양으로 바꿀까요? (도면의 같은 블록도 모두 바뀌어요)`)) return;
+  let ins: InsertEnt | null = null;
+  const ids = new Set(selection);
+  commit(() => (ins = makeBlock(doc, ids, p, name)));
+  putLibrary({ name, ents: ins!.ents });
+  setTool('select');
+  selection = new Set([ins!.id]);
+  renderProps();
+  draw();
+  toast(`'${name}' 블록을 만들었어요 (I 로 다른 도면에도 넣을 수 있어요)`);
+}
+
+/** I: 블록 고르기 창 (이 도면의 블록 + 저장된 블록) */
+function openBlockDlg() {
+  const inDoc = docBlocks(doc), lib = loadLibrary();
+  const all = [...inDoc.map((b) => ({ ...b, src: '이 도면' })), ...lib.filter((b) => !inDoc.some((d) => d.name === b.name)).map((b) => ({ ...b, src: '저장됨' }))];
+  $('#blockList').innerHTML = all.length
+    ? all.map((b, i) => `<tr data-i="${i}"><td>${escHtml(b.name)}</td><td class="muted">${b.src} · 도형 ${b.ents.length}개</td><td><button data-kact="insert" class="primary">넣기</button></td><td>${lib.some((l) => l.name === b.name) ? '<button data-kact="forget" title="저장된 블록 모음에서 빼기 (도면은 그대로)">모음에서 빼기</button>' : ''}</td></tr>`).join('')
+    : '<tr><td class="muted">블록이 없어요. 도형을 고르고 B 로 만들어요</td></tr>';
+  blockChoices = all;
+  $<HTMLDialogElement>('#blockDlg').showModal();
+}
+let blockChoices: BlockDef[] = [];
+$('#blockDlg').addEventListener('click', (ev) => {
+  const b = (ev.target as HTMLElement).closest('button');
+  const act = b?.dataset.kact;
+  if (!act) return;
+  const def = blockChoices[Number(b!.closest('tr')?.dataset.i)];
+  if (act === 'close') $<HTMLDialogElement>('#blockDlg').close();
+  else if (act === 'insert' && def) {
+    $<HTMLDialogElement>('#blockDlg').close();
+    if (gripDrag) cancelGrip();
+    pendingBlock = def;
+    setTool('insertblk');
+  } else if (act === 'forget' && def) {
+    saveLibrary(loadLibrary().filter((x) => x.name !== def.name));
+    openBlockDlg();
+  }
+});
+
 // ---------------- 부품표 편집 ----------------
 let bomTarget: GTolEnt | null = null;
 function openBomDlg() {
@@ -2560,4 +2638,4 @@ renderLayerSel();
 fitView();
 void viewMode;
 // 테스트용 핸들
-(window as unknown as { __mycad: unknown }).__mycad = { get doc() { return doc; }, selection: () => [...selection], view, toScreen };
+(window as unknown as { __mycad: unknown }).__mycad = { get doc() { return doc; }, selection: () => [...selection], selectIds: (ids: string[]) => { selection = new Set(ids); renderProps(); draw(); }, view, toScreen };
