@@ -293,6 +293,9 @@ export interface DimStyle {
   tol?: DimTol;
 }
 
+/** 단면 자르는 곳: 세로(도면 위 선 a→b 를 지나는 세로 평면) 또는 가로(높이 z) */
+export type SectionSpec = { a: Pt; b: Pt } | { z: number };
+
 export interface CadDoc {
   format: 'mycad';
   version: 1;
@@ -308,8 +311,8 @@ export interface CadDoc {
   textStyles?: TextStyle[];
   /** 투상도를 놓은 자리 (다시 만들 때 같은 자리에 그려 사용자가 넣은 치수가 맞게) */
   viewOrigin?: Pt;
-  /** 단면도를 자르는 선 (도면 위 두 점, 세로 평면). 투상도를 다시 만들 때 함께 그림 */
-  section?: { a: Pt; b: Pt };
+  /** 단면도를 자르는 곳. 세로 단면은 도면 위 두 점(세로 평면), 가로 단면은 높이 z(바닥과 나란한 평면). 투상도를 다시 만들 때 함께 그림 */
+  section?: SectionSpec;
   /** 도면 시트 (PDF 로 내보낼 종이) */
   sheet?: SheetSpec;
 }
@@ -361,7 +364,7 @@ export function parseDoc(text: string): CadDoc {
     currentLayer: current,
     ltScale: raw.ltScale > 0 ? raw.ltScale : 1,
     ...(Array.isArray(raw.textStyles) ? { textStyles: raw.textStyles } : {}),
-    ...(raw.section?.a && raw.section?.b ? { section: raw.section } : {}),
+    ...((raw.section?.a && raw.section?.b) || Number.isFinite(raw.section?.z) ? { section: raw.section } : {}),
     ...(raw.sheet && raw.sheet.scale > 0 && raw.sheet.origin ? { sheet: raw.sheet } : {}),
     ...(raw.viewOrigin && isFinite(raw.viewOrigin.x) && isFinite(raw.viewOrigin.y) ? { viewOrigin: raw.viewOrigin } : {}),
   };

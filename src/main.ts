@@ -1,7 +1,7 @@
 import './style.css';
 import {
   baselineShift, cloneEntity, textEm, textWidth, DEFAULT_COLOR, effStyle, is3D, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc, TOL_MODES,
-  type CadDoc, type DimTol, type GSym, type GTolEnt, type Entity, type InsertEnt, type Linetype, type Pt, type SheetSpec,
+  type CadDoc, type DimTol, type GSym, type GTolEnt, type Entity, type InsertEnt, type Linetype, type Pt, type SheetSpec, type SectionSpec,
 } from './model';
 import {
   boxSelect, dist, docBBox, entityPrims, findSnap, nearestSnap, orthoSnap, fmt, hitTest, mid, ortho, parseCoord,
@@ -1245,7 +1245,7 @@ function renderProps() {
         · <b>회전체</b>: 단면을 선과 함께 선택하고 방식을 회전체로 고르면 그 선을 축으로 돌려요<br/>
         · 내보내기의 <b>STL</b>, <b>3MF</b>는 mm 단위 3D 프린트 파일이에요. 닫힌 솔리드인지 확인해서 알려 줘요<br/>
         · <b>도면 시트</b>(SHEET): A4/A3/A2 테두리와 표제란을 투상도 둘레에 축척대로 그려요. 내보내기의 <b>PDF</b>는 인쇄 창에서 'PDF로 저장'을 고르면 종이 크기 그대로 저장돼요<br/>
-        · <b>단면도</b>(SEC): 스케치에 자를 선을 긋고 골라서 누르면 그 선으로 자른 단면 A-A 를 해칭과 함께 그려요 (선이 왼쪽→오른쪽이면 앞에서 본 단면). 아무것도 안 고르면 가운데 가로로 자르고, 이미 있으면 빼요<br/>
+        · <b>단면도</b>(SEC): 자를 선을 긋고 골라서 누르면 단면 A-A 를 해칭과 함께 그려요. 스케치·평면도의 선은 세로로 자르고(선이 왼쪽→오른쪽이면 앞에서 본 단면), 정면도·측면도의 가로선은 그 높이에서 가로로 잘라 위에서 본 단면이 돼요. 아무것도 안 고르면 세로/가로와 높이를 고르는 창이 떠요<br/>
         · <b>투상도</b>(VB): 3D 솔리드를 정면도·평면도·우측면도·좌측면도·배면도·저면도로 그려 오른쪽에 놓아요 (제3각법, 가려진 모서리는 숨은선). 선/원/호라서 바로 치수를 넣을 수 있어요. 다시 누르면 새 형상으로 바꿔 그려요<br/><br/>
         <b>단축키</b><br/>
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
@@ -1774,31 +1774,37 @@ async function makeViews(sectionCmd = false) {
   v.update(doc);
   const r = v.solid();
   if (!r) return toast('합치기 도형이 없어요 (빼기 도형만 있어요)');
-  const { prepareMesh, layoutViews, axesOf, PROJ_LAYERS } = await import('./projection');
+  const { prepareMesh, layoutViews, axesOf, sectionFromViewLine, PROJ_LAYERS } = await import('./projection');
   const pm = prepareMesh(r.mesh);
-  // 단면: 단면도 명령이면 고른 선(없으면 가운데 가로선)으로 정하거나, 이미 있으면 끔
+  // 단면: 단면도 명령이면 고른 선(스케치, 평면도, 정면도·측면도 위)으로 정하거나, 안 고르면 창에서 세로/가로를 고름
   let section = doc.section;
   let msg = '';
   if (sectionCmd) {
     const line = doc.entities.find((e) => selection.has(e.id) && e.type === 'line');
-    if (line?.type === 'line' && line.view) return toast('투상도 말고 원래 스케치 위에 자를 선을 긋고 골라 주세요');
-    if (line?.type === 'line') section = { a: { ...line.a }, b: { ...line.b } };
-    else if (section) {
-      section = undefined;
-      msg = '단면도를 뺐어요';
+    if (line?.type === 'line') {
+      const hasViews = !!doc.viewOrigin && doc.entities.some((e) => e.view);
+      const got = hasViews ? sectionFromViewLine(pm, doc.viewOrigin!, line.a, line.b, line.view) : null;
+      if (typeof got === 'string') return toast(got);
+      if (!got && line.view) return toast('단면도 칸 말고 평면도, 정면도, 측면도나 스케치 위의 선을 골라 주세요');
+      section = got ?? { a: { ...line.a }, b: { ...line.b } };
     } else {
-      const cy = (r.box.min[1] + r.box.max[1]) / 2;
-      section = { a: { x: r.box.min[0], y: cy }, b: { x: r.box.max[0], y: cy } };
+      const pick = await askSection(r.box, section);
+      if (pick === null) return;
+      if (pick === 'remove') {
+        section = undefined;
+        msg = '단면도를 뺐어요';
+      } else section = pick;
     }
   }
   let secIn: import('./projection').SectionInput | undefined;
   if (section) {
-    const { loadManifold, sectionSolid } = await import('./solid');
-    const cut = sectionSolid(await loadManifold(), r.mesh, section.a, section.b);
-    if (cut) secIn = { half: prepareMesh(cut.half), polys: cut.polys, a: section.a, b: section.b, label: 'A' };
+    const { loadManifold, sectionSolid, sectionSolidZ } = await import('./solid');
+    const M = await loadManifold();
+    const cut = 'z' in section ? sectionSolidZ(M, r.mesh, section.z) : sectionSolid(M, r.mesh, section.a, section.b);
+    if (cut) secIn = { half: prepareMesh(cut.half), polys: cut.polys, ...section, label: 'A' };
     else {
+      msg = 'z' in section ? '그 높이에는 솔리드가 없어 단면도를 뺐어요' : '자르는 선이 솔리드를 지나지 않아 단면도를 뺐어요';
       section = undefined;
-      msg = '자르는 선이 솔리드를 지나지 않아 단면도를 뺐어요';
     }
   }
   commit(() => {
@@ -1824,7 +1830,44 @@ async function makeViews(sectionCmd = false) {
     doc.entities.push(...layoutViews(pm, doc.viewOrigin, { axes: axesOf(doc), section: secIn }));
   });
   fitView();
-  toast(msg || (secIn ? '단면 A-A 를 평면도 오른쪽에 그렸어요. 자를 곳을 바꾸려면 스케치에 선을 긋고 골라서 다시 단면도' : '투상도를 그렸어요 (외형선, 숨은선, 중심선). 치수 도구로 바로 치수를 넣을 수 있어요'));
+  toast(msg || (secIn
+    ? secIn.z !== undefined
+      ? `높이 ${fmt(secIn.z, 2)} mm 에서 가로로 자른 단면 A-A 를 평면도 오른쪽에 그렸어요 (정면도에 자르는 선)`
+      : '단면 A-A 를 평면도 오른쪽에 그렸어요. 자를 곳을 바꾸려면 평면도나 정면도에 선을 긋고 골라서 다시 단면도'
+    : '투상도를 그렸어요 (외형선, 숨은선, 중심선). 치수 도구로 바로 치수를 넣을 수 있어요'));
+}
+
+/** 단면도 창: 세로(평면도 가운데, 앞에서 봄) 또는 가로(높이, 위에서 봄)를 고름. 취소는 null */
+function askSection(box: { min: number[]; max: number[] }, cur: SectionSpec | undefined): Promise<SectionSpec | 'remove' | null> {
+  const dlg = $<HTMLDialogElement>('#secDlg');
+  const f = dlg.querySelector('form')!;
+  const dir = f.elements.namedItem('dir') as HTMLSelectElement;
+  const z = f.elements.namedItem('z') as HTMLInputElement;
+  const z0 = box.min[2], z1 = box.max[2];
+  dlg.querySelector<HTMLElement>('[data-sec="range"]')!.textContent = `${fmt(z0, 2)} ~ ${fmt(z1, 2)}`;
+  dir.value = cur && 'z' in cur ? 'h' : 'v';
+  z.value = cur && 'z' in cur ? String(cur.z) : fmt((z0 + z1) / 2, 2);
+  z.oninput = () => { dir.value = 'h'; };
+  dlg.querySelector<HTMLButtonElement>('button[value="remove"]')!.hidden = !cur;
+  dlg.returnValue = '';
+  dlg.showModal();
+  return new Promise((res) => {
+    dlg.onclose = () => {
+      if (dlg.returnValue === 'remove') return res('remove');
+      if (dlg.returnValue !== 'ok') return res(null);
+      if (dir.value === 'h') {
+        const h = parseFloat(z.value);
+        if (!Number.isFinite(h)) {
+          toast('자를 높이를 숫자로 넣어 주세요');
+          return res(null);
+        }
+        return res({ z: h });
+      }
+      if (cur && 'a' in cur) return res(cur);
+      const cy = (box.min[1] + box.max[1]) / 2;
+      res({ a: { x: box.min[0], y: cy }, b: { x: box.max[0], y: cy } });
+    };
+  });
 }
 
 /** 도면 시트(테두리, 표제란) 설정 창. 적용하면 투상도(없으면 도면 전체) 둘레에 축척대로 그림 */

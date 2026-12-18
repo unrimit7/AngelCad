@@ -146,10 +146,20 @@ try {
     });
     if (r.views !== 6 || r.hidden < 2 || r.circles < 2) fail('투상도 ' + JSON.stringify(r));
     console.log('투상도', JSON.stringify(r));
-    // 단면도 (아무것도 안 고르면 가운데 가로로 자름)
+    // 단면도 (아무것도 안 고르면 창: 세로 = 가운데 가로선)
     await page.keyboard.press('Escape');
     await page.click('header [data-act="section"]');
+    await page.click('#secDlg button[value="ok"]');
     await page.waitForFunction(() => window.__mycad.doc.entities.some((e) => e.view === 'section'));
+    // 가로 단면: 높이를 넣으면 가로로 자르고 정면도에 자르는 선
+    await page.click('header [data-act="section"]');
+    await page.fill('#secDlg input[name="z"]', '3');
+    await page.click('#secDlg button[value="ok"]');
+    await page.waitForFunction(() => window.__mycad.doc.section?.z === 3);
+    const hz = await page.evaluate(() => ({ hatch: window.__mycad.doc.entities.filter((e) => e.view === 'section' && e.layer === '해칭').length, mark: window.__mycad.doc.entities.filter((e) => e.view === 'front' && e.type === 'text' && e.text === 'A').length }));
+    if (hz.hatch < 5 || hz.mark !== 2) fail('가로 단면도 ' + JSON.stringify(hz));
+    console.log('가로 단면도', JSON.stringify(hz));
+    await page.click('header [data-act="undo"]');
     const sec = await page.evaluate(() => ({ hatch: window.__mycad.doc.entities.filter((e) => e.layer === '해칭').length, center: window.__mycad.doc.entities.filter((e) => e.layer === '중심선').length }));
     if (sec.hatch < 5 || sec.center < 6) fail('단면도 ' + JSON.stringify(sec));
     console.log('단면도', JSON.stringify(sec));

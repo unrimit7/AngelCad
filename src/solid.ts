@@ -348,12 +348,24 @@ export function sectionSolid(M: ManifoldToplevel, mesh: SolidMesh, a: Pt, b: Pt)
   if (L < 1e-9) return null;
   const d = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
   const n = { x: -d.y, y: d.x };
+  // 월드 → 단면 좌표: x' = d·(p-a), y' = z, z' = -n·(p-a) (행렬식 +1, 열 우선)
+  return cutLocal(M, mesh, [d.x, 0, -n.x, 0, d.y, 0, -n.y, 0, 0, 1, 0, 0, -(d.x * a.x + d.y * a.y), 0, n.x * a.x + n.y * a.y, 1]);
+}
+
+/**
+ * 솔리드를 높이 z 의 가로 평면(바닥과 나란함)으로 자른다. 위에서 내려다보고 아래쪽 반이 남는다.
+ * 단면 좌표는 (x, y, z - 높이) 라서 평면도와 같은 방향. 평면이 솔리드를 못 지나면 null
+ */
+export function sectionSolidZ(M: ManifoldToplevel, mesh: SolidMesh, z: number): SectionResult | null {
+  return cutLocal(M, mesh, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -z, 1]);
+}
+
+/** 단면 좌표로 옮긴 뒤 z'=0 에서 잘린 면과 z'<=0 반쪽 */
+function cutLocal(M: ManifoldToplevel, mesh: SolidMesh, m: Mat4): SectionResult | null {
   const trash: { delete(): void }[] = [];
   try {
     const src = new M.Manifold(new M.Mesh({ numProp: 3, vertProperties: Float32Array.from(mesh.positions), triVerts: Uint32Array.from(mesh.indices) }));
     trash.push(src);
-    // 월드 → 단면 좌표: x' = d·(p-a), y' = z, z' = -n·(p-a) (행렬식 +1, 열 우선)
-    const m: Mat4 = [d.x, 0, -n.x, 0, d.y, 0, -n.y, 0, 0, 1, 0, 0, -(d.x * a.x + d.y * a.y), 0, n.x * a.x + n.y * a.y, 1];
     const local = src.transform(m);
     trash.push(local);
     const cs = local.slice(0);

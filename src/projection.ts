@@ -1,6 +1,6 @@
 // 3D 솔리드 메시에서 6방향 정투상도(외형선, 숨은선)를 만들어 2D 도형으로 배치한다 (제3각법)
 import type { SolidMesh } from './solid';
-import type { CadDoc, Entity, Pt } from './model';
+import type { CadDoc, Entity, Pt, SectionSpec } from './model';
 import { is3D, isVisible, newId } from './model';
 import { defaultAxis, outline } from './solid';
 
@@ -489,25 +489,27 @@ export function hatchLines(polys: [number, number][][], pitch: number, ang = Mat
   return out;
 }
 
-/** 단면도 재료: 자른 반쪽(단면 좌표), 잘린 면 윤곽, 자르는 선(도면 좌표), 이름 */
+/** 단면도 재료: 자른 반쪽(단면 좌표), 잘린 면 윤곽, 자르는 곳(세로는 도면 위 선 a→b, 가로는 높이 z), 이름 */
 export interface SectionInput {
   half: PreparedMesh;
   polys: [number, number][][];
-  a: Pt;
-  b: Pt;
+  a?: Pt;
+  b?: Pt;
+  z?: number;
   label: string;
 }
 
-/**
- * 6방향 투상도를 제3각법으로 배치한 2D 도형. origin 은 좌측면도 왼쪽 아래 근처 (저면도 줄 아래).
- * 정면도를 가운데에 두고 위 평면도, 아래 저면도, 오른쪽 우측면도와 배면도, 왼쪽 좌측면도
- */
-export function layoutViews(
-  pm: PreparedMesh,
-  origin: Pt,
-  opts: { views?: ViewName[]; axes?: CenterAxis[]; section?: SectionInput } = {},
-): Entity[] {
-  const views = opts.views ?? ['front', 'top', 'right', 'left', 'back', 'bottom'];
+/** 투상도 한 칸: 왼쪽 아래 자리 o, 모델 (u, v) 범위 */
+export interface ViewFrame {
+  o: Pt;
+  u0: number;
+  v0: number;
+  w: number;
+  h: number;
+}
+
+/** layoutViews 가 쓰는 칸 배치. origin 은 layoutViews 와 같음 */
+export function viewFrames(pm: PreparedMesh, origin: Pt): { frames: Record<ViewName, ViewFrame>; g: number; textSize: number } {
   const fb = viewBox(pm, 'front'), tb = viewBox(pm, 'top');
   const W = fb.w, H = fb.h, D = tb.h;
   const g = Math.max(10, Math.ceil((0.3 * Math.max(W, H, D)) / 5) * 5);
@@ -522,11 +524,62 @@ export function layoutViews(
     right: { x: x1 + W + g, y: y1 },
     back: { x: x1 + W + g + D + g, y: y1 },
   };
+  const frames = {} as Record<ViewName, ViewFrame>;
+  for (const v of Object.keys(cellOf) as ViewName[]) {
+    const vb = viewBox(pm, v);
+    frames[v] = { o: cellOf[v], u0: vb.u0, v0: vb.v0, w: vb.w, h: vb.h };
+  }
+  return { frames, g, textSize };
+}
+
+/**
+ * 투상도 위에 그은 선(도면 좌표 a, b)을 단면 자르는 곳으로. 선 가운데가 어느 투상도 칸에도 없으면 null (스케치 선).
+ * 평면도: 그 선을 지나는 세로 평면. 정면도·측면도: 가로선은 그 높이의 가로 평면, 세로선은 그 자리의 세로 평면.
+ * 비스듬한 선처럼 못 자르는 경우는 안내 글
+ */
+export function sectionFromViewLine(pm: PreparedMesh, origin: Pt, a: Pt, b: Pt, hint?: string): SectionSpec | string | null {
+  const { frames, g } = viewFrames(pm, origin);
+  const inside = (f: ViewFrame, p: Pt) => p.x >= f.o.x - g / 2 && p.x <= f.o.x + f.w + g / 2 && p.y >= f.o.y - g / 2 && p.y <= f.o.y + f.h + g / 2;
+  const order: ViewName[] = ['top', 'front', 'right', 'left', 'back', 'bottom'];
+  const v = hint && hint in frames ? (hint as ViewName) : order.find((k) => inside(frames[k], { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }));
+  if (!v) return null;
+  const f = frames[v];
+  const U = (p: Pt): Pt => ({ x: p.x - f.o.x + f.u0, y: p.y - f.o.y + f.v0 });
+  const A = U(a), B = U(b);
+  if (v === 'top') return { a: A, b: B };
+  if (v === 'bottom') return { a: { x: A.x, y: -A.y }, b: { x: B.x, y: -B.y } };
+  const L = Math.hypot(B.x - A.x, B.y - A.y);
+  if (L < 1e-9) return '길이가 있는 선을 골라 주세요';
+  if (Math.abs(B.y - A.y) <= L * 0.02) return { z: (A.y + B.y) / 2 };
+  if (Math.abs(B.x - A.x) > L * 0.02) return `${VIEW_LABELS[v]}에서는 가로선(그 높이로 자르기)이나 세로선만 그어 주세요`;
+  const c = (A.x + B.x) / 2;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of pm.pos) [x0, y0, x1, y1] = [Math.min(x0, p[0]), Math.min(y0, p[1]), Math.max(x1, p[0]), Math.max(y1, p[1])];
+  // 정면도·배면도의 세로선 = x 고정 (옆에서 봄), 측면도의 세로선 = y 고정 (앞에서 봄)
+  if (v === 'front' || v === 'back') {
+    const x = v === 'front' ? c : -c;
+    return { a: { x, y: y0 }, b: { x, y: y1 } };
+  }
+  const y = v === 'right' ? c : -c;
+  return { a: { x: x0, y }, b: { x: x1, y } };
+}
+
+/**
+ * 6방향 투상도를 제3각법으로 배치한 2D 도형. origin 은 좌측면도 왼쪽 아래 근처 (저면도 줄 아래).
+ * 정면도를 가운데에 두고 위 평면도, 아래 저면도, 오른쪽 우측면도와 배면도, 왼쪽 좌측면도
+ */
+export function layoutViews(
+  pm: PreparedMesh,
+  origin: Pt,
+  opts: { views?: ViewName[]; axes?: CenterAxis[]; section?: SectionInput } = {},
+): Entity[] {
+  const views = opts.views ?? ['front', 'top', 'right', 'left', 'back', 'bottom'];
+  const { frames, g, textSize } = viewFrames(pm, origin);
   const out: Entity[] = [];
   const ext = Math.max(2, Math.min(5, g * 0.15)); // 중심선이 윤곽 밖으로 나가는 길이
   for (const v of views) {
-    const vb = viewBox(pm, v);
-    const o = cellOf[v];
+    const vb = frames[v];
+    const o = vb.o;
     const T = (p: Pt): Pt => ({ x: p.x - vb.u0 + o.x, y: p.y - vb.v0 + o.y });
     const tag = { view: v };
     for (const c of projectView(pm, v)) {
@@ -536,13 +589,14 @@ export function layoutViews(
       else out.push({ id: newId(), type: 'arc', c: T(c.c!), r: c.r!, a0: c.a0!, a1: c.a1!, ...style, ...tag });
     }
     for (const c of centerLines(opts.axes ?? [], v, ext)) out.push({ id: newId(), type: 'line', a: T(c.a), b: T(c.b), layer: PROJ_LAYERS.center, ...tag });
-    if (v === 'top' && opts.section) out.push(...cuttingPlane(pm, opts.section, T, ext, textSize, tag));
+    if (v === (opts.section?.z === undefined ? 'top' : 'front') && opts.section) out.push(...cuttingPlane(pm, opts.section, v, T, ext, textSize, tag));
     out.push({
       id: newId(), type: 'text', text: VIEW_LABELS[v], size: textSize, align: 'center',
       p: { x: o.x + vb.w / 2, y: o.y - textSize * 2 }, layer: PROJ_LAYERS.label, ...tag,
     });
   }
-  if (opts.section) out.push(...sectionView(opts.section, { x: x1 + W + g, y: y1 + H + g }, textSize, pm.diag, opts.axes ?? [], ext));
+  const tf = frames.top;
+  if (opts.section) out.push(...sectionView(opts.section, { x: tf.o.x + tf.w + g, y: tf.o.y }, textSize, pm.diag, opts.axes ?? [], ext));
   return out;
 }
 
@@ -560,17 +614,29 @@ function sectionView(sec: SectionInput, o: Pt, textSize: number, diag: number, a
     else if (c.kind === 'circle') out.push({ id: newId(), type: 'circle', c: T(c.c!), r: c.r!, ...style, ...tag });
     else out.push({ id: newId(), type: 'arc', c: T(c.c!), r: c.r!, a0: c.a0!, a1: c.a1!, ...style, ...tag });
   }
-  // 잘린 면에 걸친 축은 단면 좌표로 옮겨 중심선
-  const L = Math.hypot(sec.b.x - sec.a.x, sec.b.y - sec.a.y) || 1;
-  const d = { x: (sec.b.x - sec.a.x) / L, y: (sec.b.y - sec.a.y) / L };
-  const loc = (q: V3): V3 => [(q[0] - sec.a.x) * d.x + (q[1] - sec.a.y) * d.y, q[2], (q[0] - sec.a.x) * d.y - (q[1] - sec.a.y) * d.x];
+  // 잘린 면에 걸친 축은 단면 좌표로 옮겨 중심선 (평면 위에 누운 축, 또는 평면을 뚫고 지나는 축)
+  let loc: (q: V3) => V3;
+  if (sec.z !== undefined) {
+    const h = sec.z;
+    loc = (q) => [q[0], q[1], q[2] - h];
+  } else {
+    const a = sec.a!, b = sec.b!;
+    const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const d = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
+    loc = (q) => [(q[0] - a.x) * d.x + (q[1] - a.y) * d.y, q[2], (q[0] - a.x) * d.y - (q[1] - a.y) * d.x];
+  }
   const near = axes
     .map((ax) => {
       const p = loc(ax.p);
       const q = loc([ax.p[0] + ax.u[0], ax.p[1] + ax.u[1], ax.p[2] + ax.u[2]]);
       return { ...ax, p, u: [q[0] - p[0], q[1] - p[1], q[2] - p[2]] as V3 };
     })
-    .filter((ax) => Math.abs(ax.p[2]) <= ax.r && Math.abs(ax.u[2]) < 1e-9);
+    .filter((ax) => {
+      if (Math.abs(ax.u[2]) < 1e-9) return Math.abs(ax.p[2]) <= ax.r;
+      if (Math.abs(ax.u[0]) > 1e-9 || Math.abs(ax.u[1]) > 1e-9) return false;
+      const z0 = ax.p[2] + ax.u[2] * ax.t0, z1 = ax.p[2] + ax.u[2] * ax.t1;
+      return Math.min(z0, z1) <= 1e-6 && Math.max(z0, z1) >= -1e-6;
+    });
   for (const c of centerLines(near, 'top', ext)) out.push({ id: newId(), type: 'line', a: T(c.a), b: T(c.b), layer: PROJ_LAYERS.center, ...tag });
   const pitch = Math.max(1, Math.round((diag / 30) * 2) / 2);
   for (const h of hatchLines(sec.polys, pitch)) out.push({ id: newId(), type: 'line', a: T(h.a), b: T(h.b), layer: PROJ_LAYERS.hatch, ...tag });
@@ -581,14 +647,27 @@ function sectionView(sec: SectionInput, o: Pt, textSize: number, diag: number, a
   return out;
 }
 
-/** 평면도 위 자르는 선: 모델을 가로지르는 1점 쇄선, 양 끝에 보는 방향 화살표와 이름 */
-function cuttingPlane(pm: PreparedMesh, sec: SectionInput, T: (p: Pt) => Pt, ext: number, textSize: number, tag: { view: string }): Entity[] {
-  const L = Math.hypot(sec.b.x - sec.a.x, sec.b.y - sec.a.y) || 1;
-  const d = { x: (sec.b.x - sec.a.x) / L, y: (sec.b.y - sec.a.y) / L };
-  const n = { x: -d.y, y: d.x };
-  const ts = pm.pos.map((p) => (p[0] - sec.a.x) * d.x + (p[1] - sec.a.y) * d.y);
+/** 자르는 선: 모델을 가로지르는 1점 쇄선, 양 끝에 보는 방향 화살표와 이름. 세로 단면은 평면도, 가로 단면은 정면도에 */
+function cuttingPlane(pm: PreparedMesh, sec: SectionInput, v: ViewName, T: (p: Pt) => Pt, ext: number, textSize: number, tag: { view: string }): Entity[] {
+  // 보기 좌표에서 선 위 점 a, 선 방향 d, 보는 방향 n
+  let a: Pt, d: Pt, n: Pt;
+  if (sec.z !== undefined) {
+    a = { x: 0, y: sec.z };
+    d = { x: 1, y: 0 };
+    n = { x: 0, y: -1 }; // 위에서 내려다봄
+  } else {
+    const b = sec.b!;
+    a = sec.a!;
+    const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    d = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
+    n = { x: -d.y, y: d.x };
+  }
+  const ts = pm.pos.map((p) => {
+    const [u, w] = VIEWS[v](p);
+    return (u - a.x) * d.x + (w - a.y) * d.y;
+  });
   const t0 = Math.min(...ts) - ext * 2, t1 = Math.max(...ts) + ext * 2;
-  const P = (t: number, k = 0): Pt => T({ x: sec.a.x + d.x * t + n.x * k, y: sec.a.y + d.y * t + n.y * k });
+  const P = (t: number, k = 0): Pt => T({ x: a.x + d.x * t + n.x * k, y: a.y + d.y * t + n.y * k });
   const out: Entity[] = [{ id: newId(), type: 'line', a: P(t0), b: P(t1), layer: PROJ_LAYERS.center, ...tag }];
   const al = textSize * 1.6, ah = textSize * 0.6;
   for (const t of [t0, t1]) {

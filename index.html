@@ -42,7 +42,7 @@
           <select id="layerSel" title="새로 그릴 도형이 들어갈 레이어"></select>
           <button data-act="layers" title="레이어 관리 (LA)">레이어</button>
           <button data-act="views" title="3D 솔리드로 정면도·평면도·측면도 등 6방향 투상도 그리기 (VB)">투상도</button>
-          <button data-act="section" title="고른 선(없으면 가운데)으로 자른 단면도 A-A, 다시 누르면 빼기 (SEC)">단면도</button>
+          <button data-act="section" title="고른 선으로 자른 단면도 A-A. 안 고르면 세로/가로(높이)를 고르는 창 (SEC)">단면도</button>
           <button data-act="sheet" title="A4/A3 도면 테두리와 표제란 (SHEET)">도면 시트</button>
         </div>
         <div class="group seg" id="viewmode">
@@ -168,6 +168,15 @@
         <label>날짜 <input name="date" /></label>
         <label title="치수 글자 3.5mm, 화살표 3mm, 점선 길이가 종이에서 이 크기로 나오게 치수 설정과 선 종류 축척을 바꿔요">치수 글자·점선을 종이에 맞춤 <input name="fitText" type="checkbox" checked /></label>
         <div class="row"><button value="remove">시트 지우기</button><button value="cancel">취소</button><button value="ok" class="primary">적용</button></div>
+      </form>
+    </dialog>
+    <dialog id="secDlg">
+      <form method="dialog">
+        <h3>단면도</h3>
+        <label>자르는 방향 <select name="dir"><option value="v">세로로 자르기 (앞에서 본 단면)</option><option value="h">가로로 자르기 (위에서 본 단면)</option></select></label>
+        <label>가로로 자를 높이 mm (<span data-sec="range"></span>) <input name="z" type="number" step="any" /></label>
+        <p class="muted">다른 곳을 자르려면 선을 긋고 골라서 단면도를 누르세요. 평면도·스케치의 선은 세로로, 정면도·측면도의 가로선은 그 높이에서 가로로 잘라요.</p>
+        <div class="row"><button value="remove">단면 빼기</button><button value="cancel">취소</button><button value="ok" class="primary">적용</button></div>
       </form>
     </dialog>
     <dialog id="layerDlg">

@@ -1,8 +1,8 @@
 // 3D 솔리드에서 정투상도(외형선, 숨은선)를 만드는 것을 확인하는 테스트
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ManifoldToplevel } from 'manifold-3d';
-import { buildSolid, loadManifold, sectionSolid } from '../src/solid';
-import { axesOf, centerLines, hatchLines, layoutViews, prepareMesh, projectView, type ProjCurve } from '../src/projection';
+import { buildSolid, loadManifold, sectionSolid, sectionSolidZ } from '../src/solid';
+import { axesOf, centerLines, hatchLines, layoutViews, prepareMesh, projectView, sectionFromViewLine, viewFrames, type ProjCurve } from '../src/projection';
 import { newDoc, type Entity } from '../src/model';
 
 let M: ManifoldToplevel;
@@ -155,5 +155,48 @@ describe('중심선, 단면도', () => {
     expect(es.some((e) => e.type === 'text' && e.text === '단면 A-A')).toBe(true);
     expect(es.filter((e) => e.layer === '중심선').length).toBeGreaterThan(6);
     expect(es.filter((e) => e.view === 'top' && e.type === 'text' && e.text === 'A').length).toBe(2);
+  });
+
+  it('가로 단면: 높이 5 에서 자르면 구멍 뚫린 사각형, 아래 반만 남음', () => {
+    const r = buildSolid(M, docOf(box, hole))!;
+    const cut = sectionSolidZ(M, r.mesh, 5)!;
+    const area = (p: [number, number][]) => p.reduce((a, q, i) => a + q[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * q[1], 0) / 2;
+    expect(cut.polys.length).toBe(2);
+    expect(Math.abs(cut.polys.reduce((s, p) => s + area(p), 0))).toBeCloseTo(40 * 20 - Math.PI * 25, -0.5);
+    const hp = prepareMesh(cut.half);
+    expect(Math.max(...hp.pos.map((p) => p[2]))).toBeLessThan(1e-4);
+    expect(Math.min(...hp.pos.map((p) => p[2]))).toBeCloseTo(-5, 3);
+    expect(sectionSolidZ(M, r.mesh, 20)).toBeNull();
+    // 배치: 해칭, 정면도에 가로 자르는 선(높이 5), 구멍 중심 십자
+    const p = prepareMesh(r.mesh);
+    const origin = { x: 100, y: 0 };
+    const es = layoutViews(p, origin, { axes: axesOf(docOf(box, hole)), section: { half: hp, polys: cut.polys, z: 5, label: 'A' } });
+    expect(es.filter((e) => e.view === 'section' && e.layer === '해칭').length).toBeGreaterThan(5);
+    expect(es.filter((e) => e.view === 'section' && e.layer === '중심선').length).toBe(2);
+    expect(es.filter((e) => e.view === 'front' && e.type === 'text' && e.text === 'A').length).toBe(2);
+    const f = viewFrames(p, origin).frames.front;
+    const cl = es.find((e) => e.view === 'front' && e.layer === '중심선' && e.type === 'line' && Math.abs(e.a.y - e.b.y) < 1e-9 && e.a.x < f.o.x);
+    expect(cl && cl.type === 'line' && cl.a.y).toBeCloseTo(f.o.y + 5, 6);
+  });
+
+  it('투상도 위에 그은 선으로 자르는 곳 정하기', () => {
+    const p = pm(box, hole);
+    const origin = { x: 100, y: 0 };
+    const { frames } = viewFrames(p, origin);
+    const F = frames.front, R = frames.right, T = frames.top;
+    // 정면도 가로선 → 높이
+    expect(sectionFromViewLine(p, origin, { x: F.o.x - 2, y: F.o.y + 3 }, { x: F.o.x + 50, y: F.o.y + 3 })).toEqual({ z: expect.closeTo(3, 6) });
+    // 정면도 세로선 → x 고정 세로 평면
+    const v = sectionFromViewLine(p, origin, { x: F.o.x + 20, y: F.o.y - 1 }, { x: F.o.x + 20, y: F.o.y + 12 }) as { a: { x: number }; b: { x: number } };
+    expect(v.a.x).toBeCloseTo(20, 6);
+    expect(v.b.x).toBeCloseTo(20, 6);
+    // 우측면도 세로선 → y 고정
+    const w = sectionFromViewLine(p, origin, { x: R.o.x + 10, y: R.o.y }, { x: R.o.x + 10, y: R.o.y + 10 }) as { a: { y: number } };
+    expect(w.a.y).toBeCloseTo(10, 6);
+    // 평면도 선 → 모델 좌표 그대로
+    expect(sectionFromViewLine(p, origin, { x: T.o.x, y: T.o.y + 10 }, { x: T.o.x + 40, y: T.o.y + 10 })).toEqual({ a: { x: expect.closeTo(0, 6), y: expect.closeTo(10, 6) }, b: { x: expect.closeTo(40, 6), y: expect.closeTo(10, 6) } });
+    // 비스듬한 선은 안내, 칸 밖은 null
+    expect(typeof sectionFromViewLine(p, origin, { x: F.o.x, y: F.o.y }, { x: F.o.x + 10, y: F.o.y + 8 })).toBe('string');
+    expect(sectionFromViewLine(p, origin, { x: 0, y: 0 }, { x: 10, y: 0 })).toBeNull();
   });
 });
