@@ -1,7 +1,7 @@
 // 3D 솔리드 합치기/빼기, 회전체, STL/3MF 파일 만들기를 확인하는 테스트
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ManifoldToplevel } from 'manifold-3d';
-import { buildSolid, isWatertight, loadManifold } from '../src/solid';
+import { axisAt, axisOffset, buildSolid, isWatertight, loadManifold } from '../src/solid';
 import { crc32, to3MF, toSTL } from '../src/meshfile';
 import { newDoc, type Entity } from '../src/model';
 import { joinEntities } from '../src/edit';
@@ -73,6 +73,43 @@ describe('3D 솔리드', () => {
     expect(r.box.max[2]).toBeCloseTo(35, 3);
     expect(r.box.min[0]).toBeCloseTo(-5, 1);
     expect(isWatertight(r.mesh)).toBe(true);
+  });
+
+  it('눌린 공: 공 높이를 지름보다 작게', () => {
+    const r = buildSolid(M, docOf({ id: 's', type: 'circle', c: { x: 0, y: 0 }, r: 15, sphere: true, ballHeight: 10 }))!;
+    const v = (4 / 3) * Math.PI * 15 * 15 * 5;
+    expect(r.volume).toBeGreaterThan(v * 0.98);
+    expect(r.volume).toBeLessThan(v);
+    expect(r.box.min[2]).toBeCloseTo(0, 3);
+    expect(r.box.max[2]).toBeCloseTo(10, 3);
+    expect(r.box.max[0]).toBeCloseTo(15, 1);
+  });
+
+  it('원 회전체: 축 거리로 도넛(구멍), 오목한 공, 공', () => {
+    const c: Entity = { id: 'c', type: 'circle', c: { x: 50, y: 0 }, r: 10, revolve: 360 };
+    expect(axisOffset(c)).toEqual({ dir: 'v', dist: 10 });
+    const vol = (d: number, dir: 'v' | 'h' = 'v') => buildSolid(M, docOf({ ...c, axis: axisAt(c, dir, d) }))!;
+    // 축이 가운데에서 20 떨어지면 가운데가 뚫린 도넛: 2π²·R·r²
+    const torus = vol(20);
+    expect(torus.volume).toBeGreaterThan(2 * Math.PI ** 2 * 20 * 100 * 0.98);
+    expect(torus.volume).toBeLessThan(2 * Math.PI ** 2 * 20 * 100 * 1.001);
+    expect(torus.box.min[0]).toBeCloseTo(0, 1);
+    expect(isWatertight(torus.mesh)).toBe(true);
+    // 축 거리 0 이면 공
+    const ball = vol(0).volume;
+    expect(ball).toBeGreaterThan((4 / 3) * Math.PI * 1000 * 0.97);
+    expect(ball).toBeLessThan((4 / 3) * Math.PI * 1000 * 1.001);
+    // 축이 도형 안(5)이면 공보다 크고 끝에 붙인 것(10)보다 작음
+    const apple = vol(5).volume;
+    expect(apple).toBeGreaterThan(ball);
+    expect(apple).toBeLessThan(vol(10).volume);
+    // 가로축: 축이 x 방향, 위아래로 돌아감
+    const h = vol(20, 'h');
+    expect(axisOffset({ ...c, axis: axisAt(c, 'h', 20) })).toEqual({ dir: 'h', dist: 20 });
+    expect(h.box.min[1]).toBeCloseTo(-50, 0);
+    expect(h.box.max[1]).toBeCloseTo(10, 0);
+    expect(h.box.max[2]).toBeCloseTo(30, 0);
+    expect(h.volume).toBeCloseTo(torus.volume, 0);
   });
 
   it('반원(호+지름선)을 결합(J)한 뒤 회전체로 돌리면 공', () => {

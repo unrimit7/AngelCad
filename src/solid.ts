@@ -48,6 +48,36 @@ export function outline(e: Entity): Pt[] {
   return area < 0 ? [...pts].reverse() : pts;
 }
 
+/** 도형 윤곽 상자의 가운데 */
+function shapeCenter(e: Entity): Pt {
+  const pts = outline(e);
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+}
+
+/** 회전 축을 방향(v 세로, h 가로)과 도형 가운데에서 축까지 거리로. 기울어진 선을 축으로 골랐으면 dir 은 null.
+ *  거리는 세로축이면 가운데에서 왼쪽(−x) 으로, 가로축이면 아래쪽(−y) 으로 잰 값 (음수면 반대쪽) */
+export function axisOffset(e: Entity): { dir: 'v' | 'h' | null; dist: number } {
+  const ax = e.axis ?? defaultAxis(e);
+  const c = shapeCenter(e);
+  if (Math.abs(ax.b.x - ax.a.x) < 1e-9) return { dir: 'v', dist: c.x - ax.a.x };
+  if (Math.abs(ax.b.y - ax.a.y) < 1e-9) return { dir: 'h', dist: c.y - ax.a.y };
+  return { dir: null, dist: 0 };
+}
+
+/** 축이 도형 끝(세로축은 왼쪽 끝, 가로축은 아래 끝)에 올 때의 거리 */
+export function edgeDist(e: Entity, dir: 'v' | 'h'): number {
+  const pts = outline(e);
+  const vs = pts.map((p) => (dir === 'v' ? p.x : p.y));
+  return (Math.max(...vs) - Math.min(...vs)) / 2;
+}
+
+/** 방향과 거리로 회전 축 만들기 (axisOffset 의 반대) */
+export function axisAt(e: Entity, dir: 'v' | 'h', dist: number): { a: Pt; b: Pt } {
+  const c = shapeCenter(e);
+  return dir === 'v' ? { a: { x: c.x - dist, y: c.y }, b: { x: c.x - dist, y: c.y + 1 } } : { a: { x: c.x, y: c.y - dist }, b: { x: c.x + 1, y: c.y - dist } };
+}
+
 /** 회전 축이 없을 때 기본 축: 도형 왼쪽 끝을 지나는 세로선 */
 export function defaultAxis(e: Entity): { a: Pt; b: Pt } {
   const pts = outline(e);
@@ -61,9 +91,12 @@ function solidOf(M: ManifoldToplevel, e: Entity, trash: { delete(): void }[], wa
   if (!isClosedShape(e)) return null;
   const z0 = e.elevation ?? 0;
   if (e.type === 'circle' && e.sphere) {
+    const h = e.ballHeight && e.ballHeight > 0 ? e.ballHeight : 2 * e.r;
     const ball = M.Manifold.sphere(e.r, circleSegments(e.r));
     trash.push(ball);
-    return ball.translate(e.c.x, e.c.y, z0 + e.r);
+    const s = ball.scale([1, 1, h / (2 * e.r)]);
+    trash.push(s);
+    return s.translate(e.c.x, e.c.y, z0 + h / 2);
   }
   const pts = outline(e);
   if ((e.revolve ?? 0) > 0) {

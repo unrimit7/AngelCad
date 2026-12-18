@@ -22,6 +22,7 @@ import { addMissingLayers, loadClip, makeClip, pasteClip, saveClip, type Clip } 
 import { decodeDXF, parseDXF, sniffKind } from './dxf';
 import { dxfBytes, toDXF, toSVG } from './export';
 import type { View3D } from './view3d';
+import { axisAt, axisOffset, edgeDist } from './solid';
 import { APP_VERSION, checkForUpdate, setupInstall, setupUpdates } from './pwa';
 
 type Tool =
@@ -1382,13 +1383,21 @@ function renderProps() {
     field('방식', `<select data-k="solidKind">${opt('extrude', '돌출', !rev && !ball)}${opt('revolve', '회전체', rev && !ball)}${ballOpt}</select>`);
     field('종류', `<select data-k="solidOp">${opt('', '합치기 (살)', s0.solidOp !== 'cut')}${opt('cut', '빼기 (구멍, 홈)', s0.solidOp === 'cut')}</select>`);
     if (ball) {
-      field('지름', `<span class="muted">${Math.round(s0.type === 'circle' ? s0.r * 2 * 1000 : 0) / 1000} (원의 지름)</span>`);
+      const d = s0.type === 'circle' ? s0.r * 2 : 0;
+      field('지름', `<span class="muted">${Math.round(d * 1000) / 1000} (원의 지름)</span>`);
+      num('ballHeight', '공 높이', s0.ballHeight || d);
+      fields.push(`<div class="field"><span class="muted wide">공 높이가 지름보다 작으면 눌린 공, 크면 길쭉한 공</span></div>`);
     } else if (rev) {
       num('revolve', '회전 각도(°)', s0.revolve ?? 360);
       if ((s0.revolve ?? 360) < 360) field('회전 방향', `<select data-k="revolveDown">${opt('', '바닥에서 위로', !s0.revolveDown)}${opt('down', '바닥에서 아래로', !!s0.revolveDown)}</select>`);
-      field('회전 축', `<span class="muted">${s0.axis ? '지정한 선' : '도형 왼쪽 세로선'}</span>`);
+      const ao = axisOffset(s0);
+      if (ao.dir) {
+        field('축 방향', `<select data-k="axisDir">${opt('v', '세로 (↕)', ao.dir === 'v')}${opt('h', '가로 (↔)', ao.dir === 'h')}</select>`);
+        num('axisDist', '축 거리', ao.dist);
+        fields.push(`<div class="field"><span class="muted wide">축 거리는 도형 가운데에서 축까지 (세로축은 왼쪽, 가로축은 아래쪽이 +). 반지름보다 크면 가운데가 뚫린 도넛, 작으면 오목한 곳이 작아지고, 0 이면 공</span></div>`);
+      } else field('회전 축', `<span class="muted">지정한 선 (기울어짐)</span>`);
       if (sel.some((e) => e.type === 'line')) fields.push(`<div class="sec"><button data-act="axis-from-line">선택한 선을 회전 축으로</button></div>`);
-      else fields.push(`<div class="field"><span class="muted">축을 바꾸려면 도형과 선을 함께 선택하세요</span></div>`);
+      else fields.push(`<div class="field"><span class="muted wide">선을 축으로 쓰려면 도형과 선을 함께 선택하세요</span></div>`);
     } else {
       num('height', '높이', s0.height ?? 0);
       field('모서리', `<select data-k="edgeKind">${opt('', '둥글게', s0.edgeKind !== 'chamfer')}${opt('chamfer', '모따기', s0.edgeKind === 'chamfer')}</select>`);
@@ -1466,6 +1475,25 @@ function applyProp(key: string, input: HTMLInputElement) {
         if (e.type !== 'dim' && e.type !== 'rdim' && e.type !== 'gtol') continue;
         if (v > 0) e.textSize = v;
         else delete e.textSize;
+      }
+      return;
+    }
+    if (key === 'ballHeight') {
+      for (const e of sel) {
+        if (e.type !== 'circle' || !e.sphere) continue;
+        if (v > 0 && Math.abs(v - 2 * e.r) > 1e-9) e.ballHeight = v;
+        else delete e.ballHeight;
+      }
+      return;
+    }
+    if (key === 'axisDir' || key === 'axisDist') {
+      for (const e of sel) {
+        if (!isClosedShape(e) || !((e.revolve ?? 0) > 0)) continue;
+        const cur = axisOffset(e);
+        const dir = key === 'axisDir' ? (input.value as 'v' | 'h') : cur.dir ?? 'v';
+        // 방향을 바꾸면 새 방향의 기본(도형 끝)으로
+        const dist = key === 'axisDist' ? v : edgeDist(e, dir);
+        if (!isNaN(dist)) e.axis = axisAt(e, dir, dist);
       }
       return;
     }

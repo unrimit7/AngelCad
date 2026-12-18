@@ -17,6 +17,8 @@ interface Base {
   revolve?: number;
   /** 원을 구(공)로. 공 아래쪽이 바닥 Z 에 닿음 (원만 의미 있음) */
   sphere?: true;
+  /** 구의 높이(z 방향 지름). 지름보다 작으면 눌린 공, 크면 길쭉한 공. 없으면 지름과 같음 */
+  ballHeight?: number;
   /** 360° 보다 작은 회전체가 바닥면에서 아래로 돌아가면 true (기본은 위로) */
   revolveDown?: true;
   /** 회전 축 (도면 위 두 점). 없으면 도형 왼쪽 끝 세로선 */

@@ -70,6 +70,7 @@ input, select {
 #props .muted { color: var(--muted); line-height: 1.6; }
 #props .field { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 6px; margin-bottom: 6px; }
 #props .field label { color: var(--muted); }
+#props .field .wide { grid-column: 1 / -1; font-size: 11px; }
 #props .sec { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
 #props kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
 #statusbar {
