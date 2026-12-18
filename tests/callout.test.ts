@@ -52,3 +52,24 @@ describe('표면 거칠기 기호, 지시선 글자', () => {
     expect(dxf).toContain('M6');
   });
 });
+
+describe('품번 풍선, 부품표', () => {
+  it('풍선: 원 + 품번, 지시선 끝은 검은 점', () => {
+    const b: GTolEnt = { id: 'b', type: 'gtol', kind: 'balloon', p: P(20, 20), tip: P(0, 0), label: '3' };
+    const ps = gtolPrims(b, 3.5);
+    expect(texts(b)).toEqual(['3']);
+    expect(ps.some((p) => p.kind === 'poly' && p.fill)).toBe(true);
+    expect(gtolPrims({ ...b, tip: undefined }, 3.5)).toHaveLength(2);
+  });
+  it('부품표: 제목 줄이 맨 아래, 그 위로 행. p 는 오른쪽 아래', () => {
+    const t: GTolEnt = { id: 't', type: 'gtol', kind: 'bom', p: P(200, 50), rows: [['1', '본체', 'SM45C', '1', ''], ['2', '커버', 'AL6061', '2', '']] };
+    const ps = gtolPrims(t, 3.5);
+    const tx = ps.flatMap((p) => (p.kind === 'text' ? [p] : []));
+    const y = (s: string) => tx.find((p) => p.text === s)!.p.y;
+    expect(y('품번')).toBeLessThan(y('본체'));
+    expect(y('본체')).toBeLessThan(y('커버'));
+    const frame = ps[0];
+    expect(frame.kind === 'poly' && frame.pts[1]).toEqual(P(200, 50));
+    expect(frame.kind === 'poly' && frame.pts[0].x).toBeCloseTo(200 - 130);
+  });
+});

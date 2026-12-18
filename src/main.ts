@@ -7,7 +7,7 @@ import {
   boxSelect, dist, docBBox, entityPrims, findSnap, nearestSnap, orthoSnap, fmt, hitTest, mid, ortho, parseCoord,
   snapToGrid, sub, translateEntity, dimValue, devTexts, type BBox, type Prim, type SnapPt,
 } from './geom';
-import { GSYMS } from './gtol';
+import { BOM_COLS, GSYMS } from './gtol';
 import { fitDeviations } from './iso286';
 import { chamferText, closestOnSeg, nearestEdge, threadText } from './callout';
 import {
@@ -25,19 +25,19 @@ import { APP_VERSION, checkForUpdate, setupInstall, setupUpdates } from './pwa';
 
 type Tool =
   | 'select' | 'line' | 'polyline' | 'rect' | 'circle' | 'arc' | 'text' | 'dim' | 'adim' | 'rdim' | 'ddim'
-  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join' | 'paste' | 'copybase' | 'gtol' | 'datum' | 'rough' | 'note' | 'chamdim' | 'thread';
+  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join' | 'paste' | 'copybase' | 'gtol' | 'datum' | 'rough' | 'note' | 'chamdim' | 'thread' | 'balloon' | 'bom';
 
 const TOOL_NAMES: Record<Tool, string> = {
   select: '선택', line: '선', polyline: '연속선', rect: '사각형', circle: '원', arc: '호', text: '글자',
   dim: '선형 치수', adim: '정렬 치수', rdim: '반지름 치수', ddim: '지름 치수', move: '이동', copy: '복사',
-  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합', paste: '붙여넣기', copybase: '기준점 복사', gtol: '기하공차', datum: '데이텀', rough: '표면 거칠기', note: '지시선', chamdim: '모따기 표기', thread: '나사 표기',
+  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합', paste: '붙여넣기', copybase: '기준점 복사', gtol: '기하공차', datum: '데이텀', rough: '표면 거칠기', note: '지시선', chamdim: '모따기 표기', thread: '나사 표기', balloon: '풍선', bom: '부품표',
 };
 
 /** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
 const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views' | 'sheet' | 'section'> = {
   l: 'line', line: 'line', pl: 'polyline', p: 'polyline', rec: 'rect', r: 'rect', c: 'circle', ci: 'circle', a: 'arc', arc: 'arc',
   t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim', tol: 'gtol', tolerance: 'gtol', datum: 'datum', copybase: 'copybase',
-  rough: 'rough', le: 'note', leader: 'note', qleader: 'note', dch: 'chamdim', chamferdim: 'chamdim', dth: 'thread', thread: 'thread',
+  rough: 'rough', le: 'note', leader: 'note', qleader: 'note', dch: 'chamdim', chamferdim: 'chamdim', dth: 'thread', thread: 'thread', balloon: 'balloon', bal: 'balloon', bom: 'bom',
   m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
   x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views', sheet: 'sheet', sec: 'section', section: 'section',
 };
@@ -183,6 +183,16 @@ function placeGtol(p: Pt, tip?: Pt) {
   draw();
 }
 
+/** 도면의 풍선 품번 (보이는 레이어) */
+const balloonLabels = () => visEnts().flatMap((e) => (e.type === 'gtol' && e.kind === 'balloon' && e.label ? [e.label] : []));
+
+/** 풍선 품번으로 부품표 행. 이미 있는 표의 같은 품번 행 내용은 그대로, 풍선이 없는 행도 남김 */
+function bomRowsFromBalloons(old?: GTolEnt): string[][] {
+  const rows = new Map((old?.rows ?? []).map((r) => [r[0], r]));
+  for (const l of balloonLabels()) if (!rows.has(l)) rows.set(l, [l, '', '', '1', '']);
+  return [...rows.values()].sort((a, b) => a[0].localeCompare(b[0], 'ko', { numeric: true }));
+}
+
 const hit2 = (tip: Pt, p: Pt) => (dist(tip, p) > 1e-9 ? tip : undefined);
 
 /** 모따기/나사 표기: 클릭한 선이나 원으로 글자와 지시선 끝 */
@@ -201,6 +211,14 @@ function calloutPick(p: Pt): { text: string; tip: Pt } | null {
 
 function newGtol(p: Pt, tip?: Pt, id = newId()): GTolEnt {
   const base = { id, type: 'gtol' as const, p: { ...p }, ...(tip ? { tip: { ...tip } } : {}) };
+  if (tool === 'balloon') {
+    // 아직 안 쓴 가장 작은 품번
+    const used = new Set(balloonLabels());
+    let k = 1;
+    while (used.has(String(k))) k++;
+    return { ...base, kind: 'balloon', label: String(k) };
+  }
+  if (tool === 'bom') return { id, type: 'gtol', kind: 'bom', p: { ...p }, rows: bomRowsFromBalloons(doc.entities.find((e) => e.type === 'gtol' && e.kind === 'bom') as GTolEnt | undefined) };
   if (tool === 'rough') return { ...base, kind: 'rough', ...structuredClone(lastRough) };
   if (tool === 'note' || tool === 'chamdim' || tool === 'thread') return { ...base, kind: 'note', text: calloutText || '주석' };
   if (tool === 'datum') {
@@ -439,11 +457,13 @@ function updatePrompt() {
     case 'thread':
       p = n === 0 ? (tool === 'chamdim' ? '모따기 표기: 모따기 선 클릭' : '나사 표기: 나사 구멍(탭 드릴 또는 호칭 지름 원) 클릭') : `${TOOL_NAMES[tool]} ${calloutText}: 글자 놓을 곳 클릭`;
       break;
+    case 'bom': p = '부품표: 오른쪽 아래 모서리 클릭 (풍선 품번으로 행이 채워져요, 표제란 위에 두면 좋아요)'; break;
+    case 'balloon':
     case 'rough':
     case 'note':
     case 'gtol':
     case 'datum':
-      p = n === 0 ? `${TOOL_NAMES[tool]}: 가리킬 곳(지시선 끝) 클릭` : `${TOOL_NAMES[tool]}: ${tool === 'gtol' ? '틀' : tool === 'note' ? '글자' : '기호'} 놓을 곳 클릭 (Enter 는 지시선 없이 그 자리에)`;
+      p = n === 0 ? `${TOOL_NAMES[tool]}: 가리킬 곳(지시선 끝) 클릭` : `${TOOL_NAMES[tool]}: ${tool === 'gtol' ? '틀' : tool === 'note' ? '글자' : tool === 'balloon' ? '풍선' : '기호'} 놓을 곳 클릭 (Enter 는 지시선 없이 그 자리에)`;
       break;
     case 'paste': p = `붙여넣기: 삽입점 (${pasting?.ents.length ?? 0}개, 기준은 ${pasting?.picked ? '복사할 때 고른 점' : '왼쪽 아래'}, x,y 입력 가능, Esc 취소)`; break;
     case 'copybase': p = '기준점 복사: 기준점 클릭 (x,y 입력 가능, 붙여넣을 때 이 점이 커서에 옴)'; break;
@@ -494,6 +514,10 @@ function pushPoint(p: Pt) {
         updatePrompt();
       } else placeGtol(p, hit2(last, p));
       return;
+    case 'bom':
+      placeGtol(p);
+      return;
+    case 'balloon':
     case 'rough':
     case 'note':
     case 'gtol':
@@ -674,7 +698,7 @@ function finishCommand(repeat = true) {
     return;
   }
   if (tool === 'mirror' && mirrorAsk) return finishMirror(false);
-  if (['gtol', 'datum', 'rough', 'note'].includes(tool) && pts.length === 1) return placeGtol(pts[0]);
+  if (['gtol', 'datum', 'rough', 'note', 'balloon'].includes(tool) && pts.length === 1) return placeGtol(pts[0]);
   if (tool === 'select') {
     if (repeat && lastTool) setTool(lastTool);
     return;
@@ -929,10 +953,13 @@ function previewEntity(): Entity | null {
         return { id, type: 'rdim', kind: tool === 'rdim' ? 'radius' : 'diameter', c: cc, r: pickedCircle.r, angle: Math.atan2(c.y - cc.y, c.x - cc.x) };
       }
       return null;
+    case 'bom':
+      return newGtol(c, undefined, id);
     case 'gtol':
     case 'datum':
     case 'rough':
     case 'note':
+    case 'balloon':
     case 'chamdim':
     case 'thread':
       return pts.length === 1 ? newGtol(c, dist(pts[0], c) > 1e-9 ? pts[0] : undefined, id) : null;
@@ -1200,14 +1227,15 @@ function renderProps() {
         · <b>투상도</b>(VB): 3D 솔리드를 정면도·평면도·우측면도·좌측면도·배면도·저면도로 그려 오른쪽에 놓아요 (제3각법, 가려진 모서리는 숨은선). 선/원/호라서 바로 치수를 넣을 수 있어요. 다시 누르면 새 형상으로 바꿔 그려요<br/><br/>
         <b>단축키</b><br/>
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
-        <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름 · TOL 기하공차 · DATUM 데이텀 · ROUGH 표면 거칠기 · DCH 모따기(C1) · DTH 나사(M6) · LE 지시선 글자<br/>
+        <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름 · TOL 기하공차 · DATUM 데이텀 · ROUGH 표면 거칠기 · DCH 모따기(C1) · DTH 나사(M6) · LE 지시선 글자 · BALLOON 품번 풍선 · BOM 부품표<br/>
         <b>수정</b> M 이동 · CO 복사 · RO 회전 · MI 대칭 · O 간격띄우기 · TR 자르기 · EX 연장 · F 모깎기 · X 분해 · J 결합 · E 삭제<br/>
         <b>클립보드</b> Ctrl+C 복사 · Ctrl+Shift+C(COPYBASE) 기준점 골라 복사 · Ctrl+X 잘라내기 · Ctrl+V 붙여넣기 (기준점, 없으면 고른 도형의 왼쪽 아래가 커서에 와요. 클릭하거나 좌표 입력, 다른 도면에도 붙여요. 터치 모드는 아래 복사/붙여넣기 버튼)<br/>
         <b>보기</b> Z 전체보기 · LA 레이어 · Ctrl+F 글자 찾기 · <b>넓게</b> 버튼은 메뉴를 숨기고 도면만 크게 (위 오른쪽 <b>메뉴</b>로 되돌리기)<br/><br/>
         <b>색·선 종류</b> 도형을 선택하면 오른쪽에서 레이어, 색, 선 종류를 바꿀 수 있어요. 치수는 글자 크기도 따로 바꿀 수 있어요<br/><br/>
         <b>공차</b> 치수를 고르면 오른쪽 <b>공차</b>에서 ± 대칭, 위/아래 편차, 한계 치수, 이론적 정확 치수(상자), 끼워맞춤 기호(H7, g6)를 넣어요. 모든 치수의 기본값은 <b>치수 설정</b>에서<br/>
         <b>기하공차</b>(TOL): 가리킬 곳을 클릭하고 틀 자리를 클릭하면 위치도 틀이 생겨요. 오른쪽에서 기호, 공차, Ø, Ⓜ, 데이텀을 바꿔요. <b>데이텀</b>(DATUM)은 기준면에 A, B, C 기호를 붙여요<br/>
-        <b>표면 거칠기</b>(ROUGH): 가리킬 면 클릭 → 기호 자리 클릭 (Enter 는 면 위에 바로). <b>모따기</b>(DCH): 모따기 선을 클릭하면 C1 처럼, <b>나사</b>(DTH): 탭 드릴 원(Ø5)이나 호칭 원(Ø6)을 클릭하면 M6 처럼 글자가 생겨요. 오른쪽에서 '4-M6 깊이 10' 처럼 고쳐요<br/><br/>
+        <b>표면 거칠기</b>(ROUGH): 가리킬 면 클릭 → 기호 자리 클릭 (Enter 는 면 위에 바로). <b>모따기</b>(DCH): 모따기 선을 클릭하면 C1 처럼, <b>나사</b>(DTH): 탭 드릴 원(Ø5)이나 호칭 원(Ø6)을 클릭하면 M6 처럼 글자가 생겨요. 오른쪽에서 '4-M6 깊이 10' 처럼 고쳐요<br/>
+        <b>풍선</b>(BALLOON): 부품 안쪽 클릭 → 풍선 자리 클릭, 품번은 1, 2, 3 … 자동. <b>부품표</b>(BOM): 오른쪽 아래 모서리를 클릭하면 풍선 품번으로 행이 생겨요. 표를 골라 오른쪽 '내용 편집'에서 품명, 재질, 수량을 적어요<br/><br/>
         버전 ${APP_VERSION} (왼쪽 위 AngelCAD 를 누르면 새 버전 확인)
       </div>`;
     return;
@@ -1266,8 +1294,13 @@ function renderProps() {
   const opt = (v: string, label: string, on: boolean) => `<option value="${escHtml(v)}"${on ? ' selected' : ''}>${escHtml(label)}</option>`;
   if (sel.length === 1 && first.type === 'gtol') {
     const g = first;
-    title = { datum: '데이텀 기호', frame: '기하공차', rough: '표면 거칠기', note: '지시선 글자' }[g.kind];
-    if (g.kind === 'datum') field('글자', `<input data-k="gLabel" value="${escHtml(g.label ?? '')}"/>`);
+    title = { datum: '데이텀 기호', frame: '기하공차', rough: '표면 거칠기', note: '지시선 글자', balloon: '품번 풍선', bom: '부품표' }[g.kind];
+    if (g.kind === 'balloon') field('품번', `<input data-k="gNum" value="${escHtml(g.label ?? '')}"/>`);
+    else if (g.kind === 'bom') {
+      field('행', `<span>${g.rows?.length ?? 0}개</span>`);
+      field('', `<button data-act="bom-edit">내용 편집</button>`);
+      field('', `<button data-act="bom-sync" title="풍선 품번 중 표에 없는 것을 행으로 추가">풍선 품번 추가</button>`);
+    } else if (g.kind === 'datum') field('글자', `<input data-k="gLabel" value="${escHtml(g.label ?? '')}"/>`);
     else if (g.kind === 'rough') {
       field('가공', `<select data-k="gRough">${opt('any', '√ 가공 무관', (g.rough ?? 'any') === 'any')}${opt('remove', '제거 가공 (막대)', g.rough === 'remove')}${opt('keep', '제거 금지 (원)', g.rough === 'keep')}</select>`);
       field('값', `<input data-k="gText" value="${escHtml(g.text ?? '')}" placeholder="예: Ra 1.6"/>`);
@@ -1386,6 +1419,7 @@ function applyProp(key: string, input: HTMLInputElement) {
       else if (key === 'gTol') g.tol = val;
       else if (key === 'gDia') g.dia = input.checked || undefined;
       else if (key === 'gMod') g.mod = (val || undefined) as GTolEnt['mod'];
+      else if (key === 'gNum') g.label = val || '1';
       else if (key === 'gRough') g.rough = val as GTolEnt['rough'];
       else if (key === 'gText') g.text = input.value;
       else if (key === 'gDatums') g.datums = val.toUpperCase().split(/[\s,|]+/).filter(Boolean);
@@ -2189,6 +2223,13 @@ document.addEventListener('click', (ev) => {
     }
     case 'undo': undo(); break;
     case 'copy-clip': copySelection(false); break;
+    case 'bom-edit': openBomDlg(); break;
+    case 'bom-sync': {
+      const g = doc.entities.find((e) => selection.has(e.id) && e.type === 'gtol' && e.kind === 'bom');
+      if (g?.type === 'gtol') commit(() => (g.rows = bomRowsFromBalloons(g)));
+      renderProps();
+      break;
+    }
     case 'paste-clip': startPaste(); break;
     case 'redo': redo(); break;
     case 'fit': fitView(); break;
@@ -2395,6 +2436,41 @@ $('#layerTable').addEventListener('change', (ev) => {
     delete doc.layers[i].dash;
   });
   else if (f === 'visible') commit(() => (doc.layers[i].visible = t.checked));
+});
+
+// ---------------- 부품표 편집 ----------------
+let bomTarget: GTolEnt | null = null;
+function openBomDlg() {
+  const g = doc.entities.find((e) => selection.has(e.id) && e.type === 'gtol' && e.kind === 'bom');
+  if (g?.type !== 'gtol') return;
+  bomTarget = g;
+  renderBomTable(structuredClone(g.rows ?? []));
+  $<HTMLDialogElement>('#bomDlg').showModal();
+}
+function renderBomTable(rows: string[][]) {
+  $('#bomTable thead').innerHTML = `<tr>${BOM_COLS.map(([h]) => `<th>${h}</th>`).join('')}<th></th></tr>`;
+  $('#bomTable tbody').innerHTML = rows
+    .map((r) => `<tr>${BOM_COLS.map((_, c) => `<td><input type="text" value="${escHtml(r[c] ?? '')}" class="c${c}"/></td>`).join('')}<td><button data-bact="del" title="행 삭제">✕</button></td></tr>`)
+    .join('');
+}
+const bomRowsInDlg = () => [...document.querySelectorAll<HTMLTableRowElement>('#bomTable tbody tr')].map((tr) => [...tr.querySelectorAll('input')].map((i) => i.value.trim()));
+$('#bomDlg').addEventListener('click', (ev) => {
+  const b = (ev.target as HTMLElement).closest('button');
+  const act = b?.dataset.bact;
+  if (!act) return;
+  if (act === 'del') b!.closest('tr')!.remove();
+  else if (act === 'add') {
+    const rows = bomRowsInDlg();
+    const nums = rows.map((r) => Number(r[0])).filter((n) => Number.isFinite(n));
+    rows.push([String((nums.length ? Math.max(...nums) : 0) + 1), '', '', '1', '']);
+    renderBomTable(rows);
+  } else if (act === 'ok') {
+    const g = bomTarget, rows = bomRowsInDlg();
+    if (g && doc.entities.includes(g)) commit(() => (g.rows = rows));
+    $<HTMLDialogElement>('#bomDlg').close();
+    renderProps();
+    draw();
+  } else if (act === 'cancel') $<HTMLDialogElement>('#bomDlg').close();
 });
 
 $('#layerDlg').addEventListener('click', (ev) => {

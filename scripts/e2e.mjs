@@ -469,6 +469,23 @@ try {
   await page.screenshot({ path: 'scripts/shot-callout.png' });
   console.log('모따기/나사/거칠기', ch.text, th.text, rg.text);
 
+  // ---- 품번 풍선 2개 → 부품표 (품번 1, 2) → 내용 편집 ----
+  await type('balloon'); await type('2000.5,10'); await type('2005,25');
+  await type('balloon'); await type('2020,1'); await type('2030,25');
+  const bl = (await ents()).filter((e) => e.kind === 'balloon').map((e) => e.label);
+  if (bl.join() !== '1,2') fail('풍선 품번 ' + bl);
+  await type('bom'); await type('2100,-40');
+  let bom = (await ents()).at(-1);
+  if (bom.kind !== 'bom' || bom.rows.map((r) => r[0]).join() !== '1,2') fail('부품표 ' + JSON.stringify(bom));
+  await page.click('#props [data-act="bom-edit"]');
+  await page.fill('#bomTable tbody tr:first-child input.c1', '본체');
+  await page.click('#bomDlg [data-bact="ok"]');
+  bom = (await ents()).at(-1);
+  if (bom.rows[0][1] !== '본체') fail('부품표 편집 ' + JSON.stringify(bom.rows));
+  await type('z');
+  await page.screenshot({ path: 'scripts/shot-bom.png' });
+  console.log('부품표', JSON.stringify(bom.rows));
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {

@@ -234,8 +234,9 @@ export type GSym =
  *  tip 은 지시선 끝 (틀은 화살표, 데이텀은 검은 삼각형) */
 export interface GTolEnt extends Base {
   type: 'gtol';
-  /** frame 기하공차 틀, datum 데이텀 기호, rough 표면 거칠기 기호, note 지시선 글자 (모따기 C1, 나사 M6 등) */
-  kind: 'frame' | 'datum' | 'rough' | 'note';
+  /** frame 기하공차 틀, datum 데이텀 기호, rough 표면 거칠기 기호, note 지시선 글자 (모따기 C1, 나사 M6 등),
+   *  balloon 품번 풍선 (label 이 품번), bom 부품표 (p 는 오른쪽 아래 모서리, rows) */
+  kind: 'frame' | 'datum' | 'rough' | 'note' | 'balloon' | 'bom';
   p: Pt;
   tip?: Pt;
   sym?: GSym;
@@ -253,6 +254,8 @@ export interface GTolEnt extends Base {
   rough?: 'any' | 'remove' | 'keep';
   /** 표면 거칠기 값(예: Ra 1.6) 또는 지시선 글자 */
   text?: string;
+  /** 부품표 행: [품번, 품명, 재질, 수량, 비고] */
+  rows?: string[][];
   /** 글자 크기. 없으면 치수 설정 값 */
   textSize?: number;
 }

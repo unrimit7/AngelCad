@@ -128,10 +128,53 @@ function notePrims(e: GTolEnt, size: number): Prim[] {
   return out;
 }
 
+/** 품번 풍선: p 가운데 원(반지름 1.6h) 안에 품번, 지시선 끝은 작은 검은 점 (부품 안쪽을 가리킴) */
+function balloonPrims(e: GTolEnt, size: number): Prim[] {
+  const r = size * 1.6;
+  const out: Prim[] = [
+    { kind: 'circle', c: e.p, r },
+    { kind: 'text', p: e.p, text: e.label ?? '1', size: size * 1.2, angle: 0, align: 'center', valign: 'middle' },
+  ];
+  if (e.tip && dist(e.tip, e.p) > r) {
+    const u = norm(sub(e.tip, e.p));
+    out.push({ kind: 'seg', a: add(e.p, mul(u, r)), b: e.tip }, { kind: 'poly', pts: arcPts(e.tip, size * 0.3, 0, Math.PI * 2, 12).slice(0, -1), closed: true, fill: true });
+  }
+  return out;
+}
+
+/** 부품표 칸 제목과 너비 (글자 높이 3.5 기준 mm) */
+export const BOM_COLS: [string, number][] = [['품번', 15], ['품명', 45], ['재질', 30], ['수량', 15], ['비고', 25]];
+
+/** 부품표: p 는 오른쪽 아래 모서리. 제목 줄이 맨 아래, 그 위로 품번 순 (표제란 위에 쌓는 KS/ISO 7573 방식) */
+function bomPrims(e: GTolEnt, size: number): Prim[] {
+  const k = size / 3.5, rh = size * 2;
+  const widths = BOM_COLS.map(([, w]) => w * k);
+  const W = widths.reduce((a, b) => a + b, 0);
+  const rows = e.rows ?? [];
+  const x0 = e.p.x - W, y0 = e.p.y, H = rh * (rows.length + 1);
+  const out: Prim[] = [{ kind: 'poly', pts: [{ x: x0, y: y0 }, { x: e.p.x, y: y0 }, { x: e.p.x, y: y0 + H }, { x: x0, y: y0 + H }], closed: true }];
+  for (let i = 1; i <= rows.length; i++) out.push({ kind: 'seg', a: { x: x0, y: y0 + rh * i }, b: { x: e.p.x, y: y0 + rh * i } });
+  let x = x0;
+  widths.forEach((w, c) => {
+    if (c > 0) out.push({ kind: 'seg', a: { x, y: y0 }, b: { x, y: y0 + H } });
+    const cell = (t: string, row: number) => {
+      // 품명/재질/비고는 왼쪽 맞춤, 품번/수량은 가운데
+      const left = c === 1 || c === 2 || c === 4;
+      if (t) out.push({ kind: 'text', p: { x: left ? x + size * 0.5 : x + w / 2, y: y0 + rh * row + rh / 2 }, text: t, size, angle: 0, align: left ? 'left' : 'center', valign: 'middle' });
+    };
+    out.push({ kind: 'text', p: { x: x + w / 2, y: y0 + rh / 2 }, text: BOM_COLS[c][0], size, angle: 0, align: 'center', valign: 'middle' });
+    rows.forEach((r, i) => cell(r[c] ?? '', i + 1));
+    x += w;
+  });
+  return out;
+}
+
 /** 기하공차 도형을 그리기 요소로. size 는 글자 높이 */
 export function gtolPrims(e: GTolEnt, size: number): Prim[] {
   if (e.kind === 'rough') return roughPrims(e, size);
   if (e.kind === 'note') return notePrims(e, size);
+  if (e.kind === 'balloon') return balloonPrims(e, size);
+  if (e.kind === 'bom') return bomPrims(e, size);
   const h = size * 2; // 칸 높이
   const out: Prim[] = [];
   const text = (x: number, y: number, t: string): Prim => ({ kind: 'text', p: { x, y }, text: t, size, angle: 0, align: 'center', valign: 'middle' });

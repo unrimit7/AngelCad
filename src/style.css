@@ -92,6 +92,12 @@ dialog .row.between label { margin: 0; }
 #layerTable { border-collapse: collapse; }
 #layerTable th { color: var(--muted); font-weight: normal; text-align: left; padding: 2px 6px; }
 #layerTable td { padding: 2px 6px; }
+#bomTable { border-collapse: collapse; }
+#bomTable th { color: var(--muted); font-weight: normal; text-align: left; padding: 2px 4px; }
+#bomTable td { padding: 2px 4px; }
+#bomTable input { width: 70px; }
+#bomTable input.c0, #bomTable input.c3 { width: 44px; }
+#bomTable input.c1 { width: 150px; }
 #layerTable input[type='text'] { width: 110px; }
 #layerTable input[type='color'], #props input[type='color'] { width: 32px; padding: 0 2px; height: 24px; }
 #props .colrow { display: flex; gap: 4px; }
