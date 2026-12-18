@@ -33,6 +33,8 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
   camera.up.set(0, 0, 1);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
+  // 휠 확대/축소는 마우스 포인터가 가리키는 곳으로
+  controls.zoomToCursor = true;
 
   scene.add(new THREE.AmbientLight(0xffffff, 0.55));
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -46,6 +48,22 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
   const helpers = new THREE.Group();
   scene.add(model, helpers);
   let framed = false;
+  let lastDoc = initial;
+  // 높이 없는 2D 도형(회전 축, 아직 돌출 안 한 스케치)을 바닥에 선으로 보일지. 켜고 끈 값은 기억
+  const FLAT_KEY = 'angelcad.flat3d';
+  let showFlat = localStorage.getItem(FLAT_KEY) !== 'off';
+  const flatBox = document.createElement('label');
+  flatBox.className = 'flat3d';
+  flatBox.innerHTML = '<input type="checkbox"/> 바닥 스케치';
+  flatBox.title = '높이가 없는 2D 도형(회전 축, 돌출 전 스케치)을 바닥에 선으로 보이기';
+  const flatChk = flatBox.querySelector('input')!;
+  flatChk.checked = showFlat;
+  flatChk.addEventListener('change', () => {
+    showFlat = flatChk.checked;
+    localStorage.setItem(FLAT_KEY, showFlat ? 'on' : 'off');
+    update(lastDoc);
+  });
+  container.appendChild(flatBox);
   let last: SolidResult | null = null;
   let raf = 0;
 
@@ -68,6 +86,7 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
     primsBBox(doc.entities.filter((e) => isVisible(doc, e) && (isFlat3D(e) || is3D(e))).flatMap((e) => entityPrims(e, doc.dimStyle)));
 
   function update(doc: CadDoc) {
+    lastDoc = doc;
     clear(model);
     clear(helpers);
     const solidMat = new THREE.MeshStandardMaterial({ color: 0x8fb8e8, metalness: 0.1, roughness: 0.55 });
@@ -85,7 +104,7 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
       model.add(new THREE.Mesh(geo, solidMat));
       helpers.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edgeMat));
     }
-    for (const e of flatEnts(doc)) {
+    for (const e of showFlat ? flatEnts(doc) : []) {
       // 높이가 없는 도형은 바닥에 선으로 표시
       const z = e.elevation ?? 0;
       for (const p of entityPrims(e, doc.dimStyle)) {
@@ -163,6 +182,7 @@ function mount3D(container: HTMLElement, initial: CadDoc, M: ManifoldToplevel): 
       controls.dispose();
       renderer.dispose();
       renderer.domElement.remove();
+      flatBox.remove();
     },
   };
 }
