@@ -1,0 +1,76 @@
+// Ctrl+C/X/V 클립보드: 고른 도형을 기준점(왼쪽 아래)과 함께 담고, 새 id 로 붙여넣기
+import { entityBBox, translateEntity } from './geom';
+import { cloneEntity, newId, type CadDoc, type Entity, type Layer, type Pt } from './model';
+
+export interface Clip {
+  ents: Entity[];
+  /** 도형이 쓰는 레이어 정의 (다른 도면에 붙일 때 없는 레이어를 만들기 위해) */
+  layers: Layer[];
+  /** 붙여넣을 때 커서에 오는 점: 고른 도형 범위의 왼쪽 아래 (AutoCAD COPYCLIP 과 같음) */
+  base: Pt;
+}
+
+/** 고른 도형을 클립보드 내용으로. 고른 게 없으면 null */
+export function makeClip(doc: CadDoc, ids: Set<string>): Clip | null {
+  const ents = doc.entities.filter((e) => ids.has(e.id)).map(cloneEntity);
+  if (!ents.length) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  for (const e of ents) {
+    const bb = entityBBox(e, doc.dimStyle);
+    if (!bb) continue;
+    minX = Math.min(minX, bb.minX);
+    minY = Math.min(minY, bb.minY);
+  }
+  if (!isFinite(minX)) return null;
+  const names = new Set(ents.map((e) => e.layer ?? '0'));
+  const layers = doc.layers.filter((l) => names.has(l.name)).map((l) => ({ ...l }));
+  return { ents, layers, base: { x: minX, y: minY } };
+}
+
+/** 클립보드 도형을 base 가 at 에 오게 옮긴 새 도형들. 치수 연동은 같이 붙여넣은 도형 끼리만 남김 */
+export function pasteClip(clip: Clip, at: Pt): Entity[] {
+  const d = { x: at.x - clip.base.x, y: at.y - clip.base.y };
+  const ids = new Map(clip.ents.map((e) => [e.id, newId()]));
+  return clip.ents.map((src) => {
+    const e = translateEntity(cloneEntity(src), d);
+    e.id = ids.get(src.id)!;
+    // 투상도/시트 조각을 붙인 것은 보통 도형 (다시 만들 때 지워지지 않게)
+    delete e.view;
+    delete e.sheet;
+    if (e.type === 'dim' && e.assoc) {
+      const a = e.assoc.a && ids.has(e.assoc.a.id) ? { ...e.assoc.a, id: ids.get(e.assoc.a.id)! } : undefined;
+      const b = e.assoc.b && ids.has(e.assoc.b.id) ? { ...e.assoc.b, id: ids.get(e.assoc.b.id)! } : undefined;
+      if (a || b) e.assoc = { ...(a && { a }), ...(b && { b }) };
+      else delete e.assoc;
+    } else if (e.type === 'rdim' && e.assoc) {
+      if (ids.has(e.assoc)) e.assoc = ids.get(e.assoc)!;
+      else delete e.assoc;
+    }
+    return e;
+  });
+}
+
+/** 붙여넣을 도면에 없는 레이어를 추가 */
+export function addMissingLayers(doc: CadDoc, layers: Layer[]) {
+  for (const l of layers) if (!doc.layers.some((x) => x.name === l.name)) doc.layers.push({ ...l });
+}
+
+/** 다른 탭/도면 사이에서도 붙여넣을 수 있게 저장 */
+const KEY = 'angelcad.clipboard';
+export function saveClip(clip: Clip) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(clip));
+  } catch {
+    /* 저장 공간 부족 시 이 탭 안에서만 */
+  }
+}
+export function loadClip(): Clip | null {
+  try {
+    const s = localStorage.getItem(KEY);
+    const c = s ? (JSON.parse(s) as Clip) : null;
+    return c && Array.isArray(c.ents) && c.ents.length && c.base ? c : null;
+  } catch {
+    return null;
+  }
+}

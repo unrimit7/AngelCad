@@ -14,6 +14,7 @@ import {
 import { hangulToKeys } from './hangul';
 import { gripsOf, moveGrip } from './grip';
 import { attachRadDim, syncAssoc } from './assoc';
+import { addMissingLayers, loadClip, makeClip, pasteClip, saveClip, type Clip } from './clip';
 import { decodeDXF, parseDXF, sniffKind } from './dxf';
 import { dxfBytes, toDXF, toSVG } from './export';
 import type { View3D } from './view3d';
@@ -21,12 +22,12 @@ import { APP_VERSION, checkForUpdate, setupInstall, setupUpdates } from './pwa';
 
 type Tool =
   | 'select' | 'line' | 'polyline' | 'rect' | 'circle' | 'arc' | 'text' | 'dim' | 'adim' | 'rdim' | 'ddim'
-  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join';
+  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join' | 'paste';
 
 const TOOL_NAMES: Record<Tool, string> = {
   select: '선택', line: '선', polyline: '연속선', rect: '사각형', circle: '원', arc: '호', text: '글자',
   dim: '선형 치수', adim: '정렬 치수', rdim: '반지름 치수', ddim: '지름 치수', move: '이동', copy: '복사',
-  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합',
+  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합', paste: '붙여넣기',
 };
 
 /** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
@@ -58,6 +59,8 @@ let filletAskR = false;
 let filletPoly = false; // 모깎기: 연속선 전체 모서리
 let filletFirst: { e: Entity; p: Pt } | null = null;
 let mirrorAsk = false; // 대칭: 원본 삭제 여부 묻는 중
+let clip: Clip | null = null; // Ctrl+C/X 로 담은 도형 (localStorage 에도 저장)
+let pasting: Clip | null = null; // 붙여넣기 중인 내용
 /** 그립 편집 중: base 는 잡은 그립 위치, items 는 그 위치에 그립이 있는 선택 도형들 */
 let gripDrag: { base: Pt; items: { id: string; ref: string }[]; start: Pt; moved: boolean } | null = null;
 const view = { cx: 0, cy: 0, scale: 3 }; // scale: 화면 px / mm
@@ -382,6 +385,7 @@ function updatePrompt() {
     case 'ddim': p = pickedCircle ? '치수: 표시할 방향 클릭' : '치수: 원이나 호를 클릭'; break;
     case 'move':
     case 'copy': p = n === 0 ? `${TOOL_NAMES[tool]}: 기준점` : `${TOOL_NAMES[tool]}: 목적점 (@x,y 입력 가능)`; break;
+    case 'paste': p = `붙여넣기: 삽입점 (${pasting?.ents.length ?? 0}개, 기준은 왼쪽 아래, x,y 입력 가능, Esc 취소)`; break;
   }
   promptEl.textContent = p;
 }
@@ -524,6 +528,20 @@ function pushPoint(p: Pt) {
         // 복사는 같은 기준점으로 계속
       }
       break;
+    case 'paste': {
+      if (!pasting) return setTool('select');
+      const c = pasting;
+      const ents = pasteClip(c, p);
+      commit(() => {
+        addMissingLayers(doc, c.layers);
+        doc.entities.push(...ents);
+      });
+      setTool('select');
+      selection = new Set(ents.map((e) => e.id));
+      renderProps();
+      draw();
+      return;
+    }
     default:
       break;
   }
@@ -855,6 +873,11 @@ function draw() {
     for (const e of doc.entities) if (selection.has(e.id)) drawPrims(entityPrims(translateEntity(e, d), doc.dimStyle), COLORS.prev, true);
     drawPrims([{ kind: 'seg', a: pts[0], b: cursor }], COLORS.prev, true);
   }
+  // 붙여넣기 미리보기: 기준점(왼쪽 아래)이 커서에
+  if (tool === 'paste' && pasting) {
+    const d = sub(cursor, pasting.base);
+    for (const e of pasting.ents) drawPrims(entityPrims(translateEntity(e, d), doc.dimStyle), COLORS.prev, true);
+  }
   // 회전/대칭 미리보기
   const ghost = (x: Xform) => {
     for (const e of doc.entities) if (selection.has(e.id)) drawPrims(entityPrims(transformEntity(e, x), doc.dimStyle), COLORS.prev, true);
@@ -1087,6 +1110,7 @@ function renderProps() {
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
         <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름<br/>
         <b>수정</b> M 이동 · CO 복사 · RO 회전 · MI 대칭 · O 간격띄우기 · TR 자르기 · EX 연장 · F 모깎기 · X 분해 · J 결합 · E 삭제<br/>
+        <b>클립보드</b> Ctrl+C 복사 · Ctrl+X 잘라내기 · Ctrl+V 붙여넣기 (고른 도형의 왼쪽 아래가 커서에 와요. 클릭하거나 좌표 입력, 다른 도면에도 붙여요)<br/>
         <b>보기</b> Z 전체보기 · LA 레이어 · Ctrl+F 글자 찾기 · <b>넓게</b> 버튼은 메뉴를 숨기고 도면만 크게 (위 오른쪽 <b>메뉴</b>로 되돌리기)<br/><br/>
         <b>색·선 종류</b> 도형을 선택하면 오른쪽에서 레이어, 색, 선 종류를 바꿀 수 있어요. 치수는 글자 크기도 따로 바꿀 수 있어요<br/><br/>
         버전 ${APP_VERSION} (왼쪽 위 AngelCAD 를 누르면 새 버전 확인)
@@ -1617,6 +1641,25 @@ function deleteSelection() {
   renderProps();
 }
 
+/** Ctrl+C / Ctrl+X: 고른 도형을 담기 (cut 이면 지움) */
+function copySelection(cut: boolean) {
+  const c = selection.size ? makeClip(doc, selection) : null;
+  if (!c) return toast(`${cut ? '잘라낼' : '복사할'} 객체를 먼저 선택하세요`);
+  clip = c;
+  saveClip(c);
+  if (cut) deleteSelection();
+  toast(`${c.ents.length}개를 ${cut ? '잘라냈어요' : '복사했어요'} (Ctrl+V 로 붙여넣기)`);
+}
+
+/** Ctrl+V: 커서를 따라다니는 미리보기, 클릭(또는 좌표 입력)한 곳에 붙여넣기 */
+function startPaste() {
+  const c = loadClip() ?? clip;
+  if (!c) return toast('붙여넣을 내용이 없어요 (먼저 Ctrl+C)');
+  if (gripDrag) cancelGrip();
+  pasting = c;
+  setTool('paste');
+}
+
 function toggle(k: keyof typeof toggles) {
   toggles[k] = !toggles[k];
   document.querySelectorAll<HTMLButtonElement>(`[data-toggle="${k}"]`).forEach((b) => b.classList.toggle('on', toggles[k]));
@@ -1879,6 +1922,8 @@ window.addEventListener('keydown', (ev) => {
     else if (k === 'f' || ev.code === 'KeyF') { ev.preventDefault(); openFind(); }
     else if (!inOther && !inCmd && k === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
     else if (!inOther && !inCmd && k === 'y') { ev.preventDefault(); redo(); }
+    else if (!inOther && !inCmd && (k === 'c' || k === 'x' || ev.code === 'KeyC' || ev.code === 'KeyX')) { ev.preventDefault(); copySelection(k === 'x' || ev.code === 'KeyX'); }
+    else if (!inOther && !inCmd && (k === 'v' || ev.code === 'KeyV')) { ev.preventDefault(); startPaste(); }
     else if (!inOther && !inCmd && k === 'a') { ev.preventDefault(); visEnts().forEach((e) => selection.add(e.id)); renderProps(); draw(); }
     return;
   }

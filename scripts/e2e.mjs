@@ -405,6 +405,26 @@ try {
   await page.keyboard.press('Escape');
   if (await page.locator('#findBar').isVisible()) fail('Esc 로 찾기 닫기');
 
+  // ---- 복사/붙여넣기: Ctrl+A → Ctrl+C → Ctrl+V 후 좌표 입력, Ctrl+X ----
+  await cv.click();
+  const nc = await count();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await type('500,500');
+  if ((await count()) !== nc * 2) fail('붙여넣기 개수 ' + await count());
+  const pasted = await page.evaluate(() => window.__mycad.selection());
+  if (pasted.length !== nc) fail('붙여넣은 도형 선택');
+  const pe = (await ents()).filter((e) => pasted.includes(e.id));
+  if (!pe.some((e) => e.type === 'polyline' && Math.abs(Math.min(...e.pts.map((p) => p.x)) - 500) < 1e-6)) fail('붙여넣기 위치 ' + JSON.stringify(pe[0]));
+  await page.keyboard.press('Control+x');
+  if ((await count()) !== nc) fail('잘라내기');
+  await page.keyboard.press('Control+v');
+  await page.mouse.move(box.x + 300, box.y + 300); await page.mouse.click(box.x + 300, box.y + 300);
+  if ((await count()) !== nc * 2) fail('잘라낸 것 붙여넣기 ' + await count());
+  await page.keyboard.press('Control+z');
+  if ((await count()) !== nc) fail('붙여넣기 실행취소');
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {
