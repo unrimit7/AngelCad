@@ -1,6 +1,6 @@
 import './style.css';
 import {
-  baselineShift, cloneEntity, textEm, textWidth, DEFAULT_COLOR, effStyle, is3D, isClosedShape, isVisible, LINETYPES, newDoc, newId, PALETTE, paperColor, parseDoc, TOL_MODES,
+  baselineShift, cloneEntity, textEm, textWidth, DEFAULT_COLOR, effStyle, is3D, isClosedShape, isVisible, LINETYPES, remapSolidRefs, newDoc, newId, PALETTE, paperColor, parseDoc, TOL_MODES,
   type CadDoc, type DimTol, type GSym, type GTolEnt, type Entity, type InsertEnt, type Linetype, type Pt, type SheetSpec, type SectionSpec,
 } from './model';
 import {
@@ -36,12 +36,12 @@ const TOOL_NAMES: Record<Tool, string> = {
 };
 
 /** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
-const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views' | 'sheet' | 'section' | 'insert'> = {
+const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views' | 'sheet' | 'section' | 'insert' | 'loft'> = {
   l: 'line', line: 'line', pl: 'polyline', p: 'polyline', rec: 'rect', r: 'rect', c: 'circle', ci: 'circle', a: 'arc', arc: 'arc',
   t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim', tol: 'gtol', tolerance: 'gtol', datum: 'datum', copybase: 'copybase',
   rough: 'rough', le: 'note', leader: 'note', qleader: 'note', dch: 'chamdim', chamferdim: 'chamdim', dth: 'thread', thread: 'thread', balloon: 'balloon', bal: 'balloon', bom: 'bom', b: 'block', block: 'block', i: 'insert', insert: 'insert',
   m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
-  x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views', sheet: 'sheet', sec: 'section', section: 'section',
+  x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views', sheet: 'sheet', sec: 'section', section: 'section', loft: 'loft',
 };
 /** 명령 전에 객체를 먼저 골라야 하는 명령 */
 const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'explode', 'join', 'copybase', 'block'];
@@ -286,10 +286,38 @@ function runOnSelection() {
   setTool('select');
 }
 
+/** 고른 닫힌 도형들을 바닥 Z 순으로 이어 로프트 하나로 (가장 낮은 도형이 로프트, 나머지는 단면) */
+function makeLoft() {
+  const shapes = doc.entities.filter((e) => selection.has(e.id) && isClosedShape(e));
+  if (shapes.length < 2) return toast('로프트: 바닥 Z 가 서로 다른 닫힌 도형(사각형, 원, 닫힌 연속선)을 2개 이상 먼저 고르세요');
+  const sorted = [...shapes].sort((a, b) => (a.elevation ?? 0) - (b.elevation ?? 0));
+  if (sorted.some((e, i) => i > 0 && (e.elevation ?? 0) - (sorted[i - 1].elevation ?? 0) < 1e-6)) return toast('로프트: 단면마다 바닥 Z 를 다르게 넣으세요 (예: 0, 20, 40)');
+  const [head, ...rest] = sorted;
+  commit(() => {
+    // 단면은 2D 로 (돌출·회전체·구 설정을 지움). 맨 아래 도형의 합치기/빼기, 쉘, 기울기는 로프트에 그대로
+    for (const e of sorted) {
+      for (const k of ['height', 'revolve', 'revolveDown', 'axis', 'sphere', 'ballHeight', 'edgeTop', 'edgeBottom', 'edgeKind', 'loft'] as const) delete e[k];
+    }
+    head.loft = rest.map((e) => e.id);
+  });
+  selection = new Set([head.id]);
+  changed();
+  toast(`로프트: 단면 ${sorted.length}개를 이었어요. 3D 보기에서 확인하세요`);
+}
+
+/** 고른 객체를 f 로 바꾼 새 id 복사본들. 같이 복사한 도형 사이의 빼기 대상·로프트 단면은 복사본끼리 잇고, 나머지 빼기 대상은 원본 그대로 */
+function copySelected(f: (e: Entity) => Entity): Entity[] {
+  const src = doc.entities.filter((e) => selection.has(e.id));
+  const ids = new Map(src.map((e) => [e.id, newId()]));
+  const out = src.map((e) => ({ ...f(e), id: ids.get(e.id)! }));
+  remapSolidRefs(out, ids, true);
+  return out;
+}
+
 /** 고른 객체에 회전/대칭 적용. keep 이면 원본을 두고 새로 만듦 */
 function applyXform(x: Xform, keep: boolean) {
   commit(() => {
-    if (keep) doc.entities.push(...doc.entities.filter((e) => selection.has(e.id)).map((e) => transformEntity({ ...cloneEntity(e), id: newId() }, x)));
+    if (keep) doc.entities.push(...copySelected((e) => transformEntity(cloneEntity(e), x)));
     else doc.entities = doc.entities.map((e) => (selection.has(e.id) ? transformEntity(e, x) : e));
   });
 }
@@ -637,8 +665,7 @@ function pushPoint(p: Pt) {
         commit(() => {
           if (tool === 'move') doc.entities = doc.entities.map((e) => (selection.has(e.id) ? translateEntity(e, d) : e));
           else {
-            const copies = doc.entities.filter((e) => selection.has(e.id)).map((e) => ({ ...translateEntity(cloneEntity(e), d), id: newId() }));
-            doc.entities.push(...copies);
+            doc.entities.push(...copySelected((e) => translateEntity(cloneEntity(e), d)));
           }
         });
         if (tool === 'move') {
@@ -804,6 +831,7 @@ function submitCmd() {
   else if (t === 'sheet') void openSheet();
   else if (t === 'section') void makeViews(true);
   else if (t === 'insert') openBlockDlg();
+  else if (t === 'loft') makeLoft();
   else if (t) setTool(t);
   else toast(`알 수 없는 명령: ${raw}`);
 }
@@ -1376,13 +1404,18 @@ function renderProps() {
   const solids = sel.filter(isClosedShape);
   if (solids.length) {
     const s0 = solids[0];
-    const rev = (s0.revolve ?? 0) > 0;
-    const ball = s0.type === 'circle' && !!s0.sphere;
+    const loft = !!s0.loft?.length;
+    const rev = !loft && (s0.revolve ?? 0) > 0;
+    const ball = !loft && s0.type === 'circle' && !!s0.sphere;
     const ballOpt = solids.every((e) => e.type === 'circle') ? opt('sphere', '구 (공)', ball) : '';
     fields.push(`<div class="sec"><h4>3D</h4></div>`);
-    field('방식', `<select data-k="solidKind">${opt('extrude', '돌출', !rev && !ball)}${opt('revolve', '회전체', rev && !ball)}${ballOpt}</select>`);
+    field('방식', `<select data-k="solidKind">${opt('extrude', '돌출', !rev && !ball && !loft)}${opt('revolve', '회전체', rev)}${ballOpt}${loft ? opt('loft', '로프트', true) : ''}</select>`);
     field('종류', `<select data-k="solidOp">${opt('', '합치기 (살)', s0.solidOp !== 'cut')}${opt('cut', '빼기 (구멍, 홈)', s0.solidOp === 'cut')}</select>`);
-    if (ball) {
+    if (loft) {
+      field('단면', `<span class="muted">${s0.loft!.length + 1}개 (바닥 Z 순으로 이어짐)</span>`);
+      fields.push(`<div class="sec"><button data-act="loft-select">단면 모두 고르기</button> <button data-act="loft-clear">로프트 풀기</button></div>`);
+      fields.push(`<div class="field"><span class="muted wide">단면 도형의 모양이나 바닥 Z 를 바꾸면 로프트도 바뀌어요. 점처럼 아주 작은 원(지름 0.001 미만)은 뾰족한 끝이 돼요</span></div>`);
+    } else if (ball) {
       const d = s0.type === 'circle' ? s0.r * 2 : 0;
       field('지름', `<span class="muted">${Math.round(d * 1000) / 1000} (원의 지름)</span>`);
       num('ballHeight', '공 높이', s0.ballHeight || d);
@@ -1404,6 +1437,11 @@ function renderProps() {
       num('edgeTop', '윗면 모서리', s0.edgeTop ?? 0);
       num('edgeBottom', '아랫면 모서리', s0.edgeBottom ?? 0);
     }
+    if (s0.solidOp !== 'cut') {
+      num('shell', '쉘 두께', s0.shell ?? 0);
+      if (s0.shell) field('열린 면', `<select data-k="shellOpen">${opt('', '없음 (속만 빔)', !s0.shellOpen)}${opt('top', '윗면', s0.shellOpen === 'top')}${opt('bottom', '아랫면', s0.shellOpen === 'bottom')}</select>`);
+      fields.push(`<div class="field"><span class="muted wide">쉘: 두께만 남기고 속을 비움 (0 이면 꽉 참). 윗면을 열면 컵·그릇·상자가 돼요</span></div>`);
+    }
     num('elevation', '바닥 Z', baseElevation(solids));
     if (solids.some((e) => (e.elevation ?? 0) !== (s0.elevation ?? 0))) fields.push(`<div class="field"><span class="muted wide">바닥 Z: 고른 살(합치기) 도형 중 가장 낮은 값. 바꾸면 모두 같은 만큼 올라가거나 내려가요 (서로 높이 차는 그대로)</span></div>`);
     num('tilt', '기울기(°)', s0.tilt ?? 0);
@@ -1411,6 +1449,21 @@ function renderProps() {
       num('tiltDir', '기울 방향(°)', s0.tiltDir ?? 0);
       fields.push(`<div class="field"><span class="muted wide">기울 방향: 윗부분이 눕는 쪽. 0 오른쪽, 90 뒤(위쪽), 180 왼쪽, 270 앞(아래쪽). 바닥 가운데를 중심으로 기울어요</span></div>`);
     }
+    // 빼기 대상: 함께 고른 살만 깎게
+    const cuts = solids.filter((e) => e.solidOp === 'cut');
+    const bodies = solids.filter((e) => e.solidOp !== 'cut' && is3D(e));
+    if (cuts.length) {
+      fields.push(`<div class="sec"><h4>빼기 대상</h4></div>`);
+      const tg = cuts[0].cutTargets;
+      field('깎는 살', `<span class="muted">${tg?.length ? `고른 살 ${tg.length}개만` : '겹치는 모든 살'}</span>`);
+      const btns = [
+        bodies.length ? `<button data-act="cut-target-set">함께 고른 살만 깎기</button>` : '',
+        tg?.length ? `<button data-act="cut-target-show">대상 보기</button> <button data-act="cut-target-all">모든 살 깎기로</button>` : '',
+      ].filter(Boolean);
+      if (btns.length) fields.push(`<div class="sec">${btns.join(' ')}</div>`);
+      if (!bodies.length) fields.push(`<div class="field"><span class="muted wide">정한 살만 깎으려면 빼기 도형과 깎을 살(예: 관의 바깥 원)을 함께 선택하고 '함께 고른 살만 깎기'를 누르세요. 그 안에 따로 넣은 공 같은 살은 안 깎여요</span></div>`);
+    }
+    if (solids.length >= 2 && !loft) fields.push(`<div class="sec"><button data-act="loft-make">로프트로 잇기</button></div><div class="field"><span class="muted wide">로프트: 바닥 Z 가 다른 닫힌 도형들을 낮은 것부터 차례로 이어 솔리드 하나로 (명령 LOFT)</span></div>`);
   }
   fields.push(`<div class="sec"><button data-act="delete">삭제</button></div>`);
   el.innerHTML = `<h4>${title}</h4>${fields.join('')}`;
@@ -1546,14 +1599,18 @@ function applyProp(key: string, input: HTMLInputElement) {
           else delete e.revolveDown;
         } else if (key === 'revolve') {
           if (!isNaN(v)) e.revolve = Math.min(360, Math.max(1, v));
+        } else if (input.value === 'loft') {
+          continue;
         } else if (input.value === 'sphere') {
           if (e.type !== 'circle') continue;
+          delete e.loft;
           e.sphere = true;
           delete e.revolve;
           delete e.revolveDown;
           delete e.axis;
         } else if (input.value === 'revolve') {
           delete e.sphere;
+          delete e.loft;
           e.revolve = 360;
           if (line?.type === 'line') e.axis = { a: { ...line.a }, b: { ...line.b } };
         } else {
@@ -1561,8 +1618,29 @@ function applyProp(key: string, input: HTMLInputElement) {
           delete e.revolveDown;
           delete e.axis;
           delete e.sphere;
+          delete e.loft;
         }
       }
+      return;
+    }
+    if (key === 'shell' || key === 'shellOpen') {
+      for (const e of sel) {
+        if (!isClosedShape(e) || e.solidOp === 'cut') continue;
+        if (key === 'shellOpen') {
+          if (input.value === 'top' || input.value === 'bottom') e.shellOpen = input.value;
+          else delete e.shellOpen;
+        } else if (!isNaN(v)) {
+          if (v > 0) e.shell = v;
+          else {
+            delete e.shell;
+            delete e.shellOpen;
+          }
+        }
+      }
+      setTimeout(() => {
+        const w = view3d?.solid()?.warnings;
+        if (w?.length) toast(w[0]);
+      });
       return;
     }
     if (key === 'elevation') {
@@ -2366,6 +2444,38 @@ document.addEventListener('click', (ev) => {
       commit(() => {
         for (const e of sel) if (isClosedShape(e)) Object.assign(e, { revolve: e.revolve || 360, axis: { a: { ...line.a }, b: { ...line.b } } });
       });
+      break;
+    }
+    case 'loft-make': makeLoft(); break;
+    case 'loft-select': {
+      const h = doc.entities.find((e) => selection.has(e.id) && e.loft?.length);
+      if (h) selection = new Set([h.id, ...h.loft!.filter((id) => doc.entities.some((e) => e.id === id))]);
+      changed();
+      break;
+    }
+    case 'loft-clear': {
+      const hs = doc.entities.filter((e) => selection.has(e.id) && e.loft?.length);
+      if (hs.length) commit(() => hs.forEach((e) => delete e.loft));
+      break;
+    }
+    case 'cut-target-set': {
+      const sel = doc.entities.filter((e) => selection.has(e.id) && isClosedShape(e));
+      const cuts = sel.filter((e) => e.solidOp === 'cut');
+      const bodies = sel.filter((e) => e.solidOp !== 'cut' && is3D(e)).map((e) => e.id);
+      if (!cuts.length || !bodies.length) break;
+      commit(() => cuts.forEach((e) => (e.cutTargets = [...bodies])));
+      toast(`빼기 도형 ${cuts.length}개가 고른 살 ${bodies.length}개만 깎아요`);
+      break;
+    }
+    case 'cut-target-show': {
+      const c = doc.entities.find((e) => selection.has(e.id) && e.cutTargets?.length);
+      if (c) selection = new Set(c.cutTargets!.filter((id) => doc.entities.some((e) => e.id === id)));
+      changed();
+      break;
+    }
+    case 'cut-target-all': {
+      const cs = doc.entities.filter((e) => selection.has(e.id) && e.cutTargets);
+      if (cs.length) commit(() => cs.forEach((e) => delete e.cutTargets));
       break;
     }
     case 'undo': undo(); break;

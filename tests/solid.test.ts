@@ -237,3 +237,101 @@ describe('프린트 파일', () => {
 
   it('crc32', () => expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926));
 });
+
+describe('빼기 대상, 쉘, 로프트', () => {
+  // 관(바깥 Ø40 − 안 Ø30, 높이 20) 안에 공(Ø20, 바닥 Z 0): 안쪽 원이 공 아래를 깎지 않아야 함
+  const outer: Entity = { id: 'po', type: 'circle', c: { x: 0, y: 0 }, r: 20, height: 20 };
+  const innerCut: Entity = { id: 'pi', type: 'circle', c: { x: 0, y: 0 }, r: 15, height: 20, solidOp: 'cut' };
+  const ball: Entity = { id: 'bl', type: 'circle', c: { x: 0, y: 0 }, r: 10, sphere: true };
+  const pipeVol = (r: ReturnType<typeof buildSolid>) => r!.volume;
+
+  it('빼기 대상이 없으면 공도 같이 깎임 (예전 동작)', () => {
+    const only = buildSolid(M, docOf(outer, innerCut))!.volume;
+    const both = buildSolid(M, docOf(outer, innerCut, ball))!.volume;
+    expect(both - only).toBeLessThan(1); // 공이 안쪽 원 범위에 다 들어가 모두 깎임
+  });
+
+  it('빼기 대상을 관으로 정하면 공은 그대로', () => {
+    const cut = { ...innerCut, cutTargets: ['po'] } as Entity;
+    const pipe = pipeVol(buildSolid(M, docOf(outer, cut)));
+    const r = buildSolid(M, docOf(outer, cut, ball))!;
+    const ballV = (4 / 3) * Math.PI * 1000;
+    expect(r.volume - pipe).toBeGreaterThan(ballV * 0.98);
+    expect(r.parts).toBe(2);
+    expect(isWatertight(r.mesh)).toBe(true);
+  });
+
+  it('없는 도형을 대상으로 하면 아무것도 안 깎음', () => {
+    const cut = { ...innerCut, cutTargets: ['nothing'] } as Entity;
+    expect(buildSolid(M, docOf(outer, cut))!.volume).toBeCloseTo(buildSolid(M, docOf(outer))!.volume, 3);
+  });
+
+  it('쉘: 윗면이 열린 상자 (컵)', () => {
+    const cup: Entity = { id: 'c', type: 'rect', a: { x: 0, y: 0 }, b: { x: 40, y: 20 }, height: 10, shell: 2, shellOpen: 'top' };
+    const r = buildSolid(M, docOf(cup))!;
+    expect(r.volume).toBeCloseTo(8000 - 36 * 16 * 8, 1);
+    expect(isWatertight(r.mesh)).toBe(true);
+  });
+
+  it('쉘: 막힌 상자는 속이 빈 채로 닫힘', () => {
+    const r = buildSolid(M, docOf({ ...box, shell: 2 } as Entity))!;
+    expect(r.volume).toBeCloseTo(8000 - 36 * 16 * 6, 1);
+  });
+
+  it('쉘: 너무 두꺼우면 알리고 꽉 찬 그대로', () => {
+    const r = buildSolid(M, docOf({ ...box, shell: 6 } as Entity))!;
+    expect(r.volume).toBeCloseTo(8000, 3);
+    expect(r.warnings.length).toBe(1);
+  });
+
+  it('쉘: 반구 회전체를 윗면 열린 그릇으로', () => {
+    // 축(세로선 x=0)에 붙은 사분원을 360° 회전 = 반구 (축이 누워 있어 y 방향으로 볼록)
+    const q: Entity = { id: 'q', type: 'polyline', closed: true, pts: [{ x: 0, y: 0 }, { x: 0, y: 30 }, { x: 30, y: 30 }], bulges: [0, 0, -Math.tan(Math.PI / 8)], revolve: 360, axis: { a: { x: 0, y: 0 }, b: { x: 0, y: 1 } } };
+    const full = buildSolid(M, docOf(q))!;
+    const r = buildSolid(M, docOf({ ...q, shell: 3 } as Entity))!;
+    expect(r.volume).toBeLessThan(full.volume * 0.5);
+    expect(r.volume).toBeGreaterThan(0);
+    expect(r.status).toBe('NoError');
+  });
+
+  it('로프트: 사각형 → 원 (높이 20)', () => {
+    const sq: Entity = { id: 's', type: 'rect', a: { x: -10, y: -10 }, b: { x: 10, y: 10 }, loft: ['o'] };
+    const ci: Entity = { id: 'o', type: 'circle', c: { x: 0, y: 0 }, r: 8, elevation: 20 };
+    const r = buildSolid(M, docOf(sq, ci))!;
+    expect(r.status).toBe('NoError');
+    expect(isWatertight(r.mesh)).toBe(true);
+    expect(r.box.min[2]).toBeCloseTo(0, 5);
+    expect(r.box.max[2]).toBeCloseTo(20, 5);
+    // 사각형(400)과 원(201) 사이 부피
+    expect(r.volume).toBeGreaterThan(201 * 20);
+    expect(r.volume).toBeLessThan(400 * 20);
+  });
+
+  it('로프트: 작은 사각형 → 큰 사각형 → 점 (높이가 마름모인 물체)', () => {
+    const a: Entity = { id: 'a', type: 'rect', a: { x: -5, y: -5 }, b: { x: 5, y: 5 }, loft: ['b', 'c'] };
+    const b: Entity = { id: 'b', type: 'rect', a: { x: -20, y: -20 }, b: { x: 20, y: 20 }, elevation: 15 };
+    const c: Entity = { id: 'c', type: 'circle', c: { x: 0, y: 0 }, r: 0.0001, elevation: 40 };
+    const r = buildSolid(M, docOf(a, b, c))!;
+    expect(r.status).toBe('NoError');
+    expect(r.box.max[2]).toBeCloseTo(40, 5);
+    // 아래 사각뿔대 (h/3)(A1+A2+√(A1A2)) + 위 사각뿔 (1600×25/3)
+    const lower = (15 / 3) * (100 + 1600 + 400), upper = (1600 * 25) / 3;
+    expect(r.volume).toBeCloseTo(lower + upper, 0);
+  });
+
+  it('로프트: 같은 높이 단면은 알림', () => {
+    const a: Entity = { id: 'a', type: 'rect', a: { x: 0, y: 0 }, b: { x: 5, y: 5 }, loft: ['b'] };
+    const b: Entity = { id: 'b', type: 'rect', a: { x: 0, y: 0 }, b: { x: 9, y: 9 } };
+    expect(buildSolid(M, docOf(a, b))).toBeNull();
+  });
+
+  it('로프트 쉘: 윗면 열린 사각 → 원 깔때기', () => {
+    const sq: Entity = { id: 's', type: 'rect', a: { x: -10, y: -10 }, b: { x: 10, y: 10 }, loft: ['o'], shell: 1, shellOpen: 'top' };
+    const ci: Entity = { id: 'o', type: 'circle', c: { x: 0, y: 0 }, r: 15, elevation: 20 };
+    const full = buildSolid(M, docOf({ ...sq, shell: undefined } as Entity, ci))!;
+    const r = buildSolid(M, docOf(sq, ci))!;
+    expect(r.status).toBe('NoError');
+    expect(r.volume).toBeLessThan(full.volume * 0.4);
+    expect(r.parts).toBe(1);
+  });
+});

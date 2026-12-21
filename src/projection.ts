@@ -415,7 +415,7 @@ export function axesOf(doc: CadDoc): CenterAxis[] {
   const out: CenterAxis[] = [];
   for (const e of doc.entities) {
     // 기울인 솔리드는 축이 비스듬해 중심선을 그리지 않음
-    if (!is3D(e) || !isVisible(doc, e) || e.tilt) continue;
+    if (!is3D(e) || !isVisible(doc, e) || e.tilt || e.loft?.length) continue;
     const z0 = e.elevation ?? 0;
     if ((e.revolve ?? 0) > 0) {
       const ax = e.axis ?? defaultAxis(e);

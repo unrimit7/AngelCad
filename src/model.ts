@@ -32,6 +32,14 @@ interface Base {
   edgeBottom?: number;
   /** 모서리 처리 방식. 없으면 둥글게 */
   edgeKind?: 'chamfer';
+  /** 빼기 도형이 깎을 살(합치기 도형) id. 없으면 겹치는 모든 살을 깎음 */
+  cutTargets?: string[];
+  /** 쉘: 살을 이 두께(mm)만 남기고 속을 비움. 없으면 꽉 찬 솔리드 */
+  shell?: number;
+  /** 쉘의 열린 면 (윗면/아랫면). 없으면 사방이 막힌 빈 속 */
+  shellOpen?: 'top' | 'bottom';
+  /** 로프트: 이 도형(맨 아래 단면)에서 이어 갈 다른 단면 도형 id. 각 단면의 높이는 그 도형의 바닥 Z */
+  loft?: string[];
   /** 레이어 이름. 없으면 '0' */
   layer?: string;
   /** 색 (#rrggbb). 없으면 레이어 색 */
@@ -415,5 +423,23 @@ export function isFlat3D(e: Entity): boolean {
 
 /** 3D 솔리드가 되는 도형 (높이가 있거나 회전체, 구) */
 export function is3D(e: Entity): boolean {
-  return isClosedShape(e) && ((e.height ?? 0) > 0 || (e.revolve ?? 0) > 0 || (e.type === 'circle' && !!e.sphere));
+  return isClosedShape(e) && ((e.height ?? 0) > 0 || (e.revolve ?? 0) > 0 || (e.type === 'circle' && !!e.sphere) || !!e.loft?.length);
+}
+
+/**
+ * 복사해서 id 가 바뀐 도형들의 빼기 대상·로프트 단면 id 를 새 id 로. 같이 복사되지 않은 대상은
+ * keepOthers 면 원래 id 그대로(같은 도면 안 복사), 아니면 뺌(다른 도면에 붙여넣기). 단면이 다 같이 복사되지 않은 로프트는 풂
+ */
+export function remapSolidRefs(es: Entity[], ids: Map<string, string>, keepOthers: boolean): void {
+  for (const e of es) {
+    if (e.cutTargets) {
+      const t = e.cutTargets.map((id) => ids.get(id) ?? (keepOthers ? id : '')).filter(Boolean);
+      if (t.length) e.cutTargets = t;
+      else delete e.cutTargets;
+    }
+    if (e.loft) {
+      if (e.loft.every((id) => ids.has(id))) e.loft = e.loft.map((id) => ids.get(id)!);
+      else delete e.loft;
+    }
+  }
 }

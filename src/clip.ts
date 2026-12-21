@@ -1,6 +1,6 @@
 // Ctrl+C/X/V 클립보드: 고른 도형을 기준점(왼쪽 아래)과 함께 담고, 새 id 로 붙여넣기
 import { entityBBox, translateEntity } from './geom';
-import { cloneEntity, newId, type CadDoc, type Entity, type Layer, type Pt } from './model';
+import { cloneEntity, newId, remapSolidRefs, type CadDoc, type Entity, type Layer, type Pt } from './model';
 
 export interface Clip {
   ents: Entity[];
@@ -34,7 +34,7 @@ export function makeClip(doc: CadDoc, ids: Set<string>, base?: Pt): Clip | null 
 export function pasteClip(clip: Clip, at: Pt): Entity[] {
   const d = { x: at.x - clip.base.x, y: at.y - clip.base.y };
   const ids = new Map(clip.ents.map((e) => [e.id, newId()]));
-  return clip.ents.map((src) => {
+  const out = clip.ents.map((src) => {
     const e = translateEntity(cloneEntity(src), d);
     e.id = ids.get(src.id)!;
     // 투상도/시트 조각을 붙인 것은 보통 도형 (다시 만들 때 지워지지 않게)
@@ -51,6 +51,9 @@ export function pasteClip(clip: Clip, at: Pt): Entity[] {
     }
     return e;
   });
+  // 다른 도면에 붙일 수도 있어 같이 복사되지 않은 빼기 대상은 뺌
+  remapSolidRefs(out, ids, false);
+  return out;
 }
 
 /** 붙여넣을 도면에 없는 레이어를 추가 */
