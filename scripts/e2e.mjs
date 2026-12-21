@@ -514,6 +514,27 @@ try {
   if (!lib.includes('볼트구멍')) fail('블록 모음 저장 ' + lib);
   console.log('블록', blk.name, inss.length);
 
+  // ---- 객체 스냅 추적: 원의 왼쪽 사분점에 머물러 획득 → 그 바로 위에서 시작, 바로 아래에서 끝 ----
+  await page.keyboard.press('Escape');
+  await type('c');
+  await type('3000,0');
+  await type('20');
+  await page.evaluate(() => { Object.assign(window.__mycad.view, { cx: 2980, cy: 0, scale: 4 }); });
+  await type('l');
+  const hover = async (wx, wy, ms) => { const p = await at(wx, wy); await page.mouse.move(p.x, p.y, { steps: 3 }); await page.waitForTimeout(ms); };
+  await hover(2980, 0, 600); // 획득
+  await hover(2980.6, 30, 50);
+  await page.screenshot({ path: 'scripts/shot-otrack.png' });
+  await type('40'); // 추적선 위 40 → (2980, 40)
+  await hover(2980, 0, 600);
+  await hover(2980.6, -35, 50);
+  const p2 = await at(2980.6, -35);
+  await page.mouse.click(p2.x, p2.y);
+  await page.keyboard.press('Escape');
+  const tl = (await ents()).at(-1);
+  if (tl.type !== 'line' || Math.abs(tl.a.x - 2980) > 1e-6 || Math.abs(tl.a.y - 40) > 1e-6 || Math.abs(tl.b.x - 2980) > 1e-6) fail('객체 스냅 추적 ' + JSON.stringify(tl));
+  console.log('객체 추적', JSON.stringify([tl.a, tl.b]));
+
   if (errors.length) fail('페이지 오류: ' + errors.join(' / '));
   console.log('E2E 통과');
 } finally {

@@ -5,7 +5,8 @@ import {
 } from './model';
 import {
   boxSelect, dist, docBBox, entityPrims, findSnap, nearestSnap, orthoSnap, fmt, hitTest, mid, ortho, parseCoord,
-  snapToGrid, sub, translateEntity, dimValue, devTexts, type BBox, type Prim, type SnapPt,
+  snapToGrid, sub, translateEntity, dimValue, devTexts, trackAngles, trackSnap, type BBox, type Prim, type SnapPt,
+  type TrackResult, type TrackSource,
 } from './geom';
 import { BOM_COLS, GSYMS } from './gtol';
 import { fitDeviations } from './iso286';
@@ -78,7 +79,14 @@ let pasting: Clip | null = null; // 붙여넣기 중인 내용
 /** 그립 편집 중: base 는 잡은 그립 위치, items 는 그 위치에 그립이 있는 선택 도형들 */
 let gripDrag: { base: Pt; items: { id: string; ref: string }[]; start: Pt; moved: boolean } | null = null;
 const view = { cx: 0, cy: 0, scale: 3 }; // scale: 화면 px / mm
-const toggles = { grid: true, gridSnap: false, osnap: true, ortho: false };
+const toggles = { grid: true, gridSnap: false, osnap: true, ortho: false, polar: false, otrack: true };
+/** 극좌표 추적 각도 단위(도) */
+const POLAR_INC = 45;
+/** 객체 스냅 추적: 커서를 잠시 올려 획득한 점(최대 7개), 지금 맞춘 추적선 */
+let acquired: Pt[] = [];
+let track: TrackResult | null = null;
+let acqAt: Pt | null = null;
+let acqTimer = 0;
 let cursor: Pt = { x: 0, y: 0 }; // 스냅 적용된 커서 (world)
 let rawCursor: Pt = { x: 0, y: 0 };
 let mouseScreen: Pt | null = null;
@@ -242,6 +250,7 @@ function addEntity(e: Entity) {
 // ---------------- 도구 ----------------
 function setTool(t: Tool) {
   tool = t;
+  acquired = [];
   if (t !== 'select') lastTool = t;
   pts = [];
   calloutText = '';
@@ -508,6 +517,7 @@ function updatePrompt() {
 /** 점 하나가 입력됐을 때 (클릭이나 좌표 입력) */
 function pushPoint(p: Pt) {
   if (picking) return;
+  acquired = [];
   const last = pts[pts.length - 1];
   switch (tool) {
     case 'line':
@@ -762,6 +772,13 @@ function cancel() {
   setTool('select');
 }
 
+/** 추적선이 잡혀 있을 때 숫자 하나: 추적 기준점에서 추적선 방향으로 그 길이 */
+function trackDist(raw: string): Pt | null {
+  if (!track || !/^[-+]?(\d+\.?\d*|\.\d+)$/.test(raw)) return null;
+  const l = parseFloat(raw);
+  return { x: track.from.x + track.dir.x * l, y: track.from.y + track.dir.y * l };
+}
+
 /** 명령줄 Enter */
 function submitCmd() {
   const raw = cmd.value.trim();
@@ -777,7 +794,7 @@ function submitCmd() {
   }
   if (!raw) return finishCommand();
   if (gripDrag) {
-    const gp = parseCoord(raw, gripDrag.base, cursor);
+    const gp = trackDist(raw) ?? parseCoord(raw, gripDrag.base, cursor);
     if (gp) return finishGrip(gp);
     return toast(`그립: 좌표를 입력하세요 (@x,y, 길이<각도, 길이)`);
   }
@@ -815,7 +832,7 @@ function submitCmd() {
     const [w, h] = raw.split(',').map(parseFloat);
     return pushPoint({ x: last.x + w, y: last.y + h });
   }
-  const p = parseCoord(raw, last, cursor);
+  const p = trackDist(raw) ?? parseCoord(raw, last, cursor);
   if (p) {
     pushPoint(p);
     return;
@@ -837,6 +854,24 @@ function submitCmd() {
 }
 
 // ---------------- 커서/스냅 ----------------
+/** 스냅점 q 위에 0.35초 머물면 추적점 획득/해제 (AutoCAD OTRACK) */
+function armAcquire(q: Pt | null) {
+  if (q && acqAt && dist(q, acqAt) < 1e-9) return;
+  clearTimeout(acqTimer);
+  acqAt = q;
+  if (!q) return;
+  acqTimer = window.setTimeout(() => {
+    if (!acqAt) return;
+    const i = acquired.findIndex((a) => dist(a, acqAt!) < 1e-9);
+    if (i >= 0) acquired.splice(i, 1);
+    else {
+      acquired.push(acqAt);
+      if (acquired.length > 7) acquired.shift();
+    }
+    draw();
+  }, 350);
+}
+
 function updateCursor(screen: Pt) {
   mouseScreen = screen;
   rawCursor = toWorld(screen);
@@ -860,8 +895,23 @@ function updateCursor(screen: Pt) {
       p = s.p;
     }
   }
-  if (!snap && toggles.gridSnap) p = snapToGrid(p, gridStep());
-  if (!snap && last && (toggles.ortho || shiftDown) && (!!gripDrag || ['line', 'polyline', 'move', 'copy', 'rotate', 'mirror'].includes(tool))) p = ortho(last, p);
+  // 스냅점 위에 잠시 머물면 추적점으로 획득 (다시 머물면 해제)
+  armAcquire(snap && pointInput && toggles.otrack && snap.kind !== 'near' && snap.kind !== 'ortho' ? snap.p : null);
+  track = null;
+  const lineTool = !!last && (!!gripDrag || ['line', 'polyline', 'move', 'copy', 'rotate', 'mirror'].includes(tool));
+  const orthoOn = lineTool && (toggles.ortho || shiftDown);
+  if (!snap && pointInput) {
+    const sources: TrackSource[] = toggles.otrack ? acquired.map((a) => ({ p: a, angles: trackAngles(toggles.polar ? POLAR_INC : 90) })) : [];
+    if (toggles.polar && lineTool && !orthoOn) sources.push({ p: last!, angles: trackAngles(POLAR_INC) });
+    const tol = tpx(8) / view.scale;
+    if (orthoOn) {
+      const o = ortho(last!, p);
+      track = trackSnap(visEnts(), sources, p, tol, { o: last!, ang: o.y === last!.y ? 0 : Math.PI / 2 });
+    } else if (sources.length) track = trackSnap(visEnts(), sources, p, tol);
+    if (track) p = track.p;
+  }
+  if (!snap && !track && toggles.gridSnap) p = snapToGrid(p, gridStep());
+  if (!snap && !track && orthoOn) p = ortho(last!, p);
   cursor = p;
   $('#coords').textContent = `${fmt(p.x, 2)}, ${fmt(p.y, 2)}`;
 }
@@ -1102,6 +1152,44 @@ function draw() {
     ctx.setLineDash([]);
   }
 
+  // 추적점(+)과 추적선(점선)
+  if (acquired.length || track) {
+    ctx.strokeStyle = '#7dffa8';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const a of acquired) {
+      const s = toScreen(a);
+      ctx.moveTo(s.x - 5, s.y);
+      ctx.lineTo(s.x + 5, s.y);
+      ctx.moveTo(s.x, s.y - 5);
+      ctx.lineTo(s.x, s.y + 5);
+    }
+    ctx.stroke();
+    if (track) {
+      const c = toScreen(track.p);
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      for (const l of track.lines) {
+        // 기준점에서 커서를 지나 화면 끝까지
+        const o = toScreen(l.o);
+        const d = { x: c.x - o.x, y: c.y - o.y };
+        const n = Math.hypot(d.x, d.y);
+        const u = n > 1e-6 ? { x: d.x / n, y: d.y / n } : { x: Math.cos(l.ang), y: -Math.sin(l.ang) };
+        ctx.moveTo(o.x, o.y);
+        ctx.lineTo(c.x + u.x * 4000, c.y + u.y * 4000);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(c.x - 4, c.y - 4);
+      ctx.lineTo(c.x + 4, c.y + 4);
+      ctx.moveTo(c.x + 4, c.y - 4);
+      ctx.lineTo(c.x - 4, c.y + 4);
+      ctx.stroke();
+    }
+  }
+
   // 스냅 표시
   if (snap) {
     const s = toScreen(snap.p);
@@ -1199,6 +1287,18 @@ function drawLoupe() {
 /** 커서 옆 길이/각도 표시 */
 function updateDyn() {
   const last = gripDrag ? gripDrag.base : pts[pts.length - 1];
+  if (mouseScreen && track && !picking && !mirrorAsk && dist(track.from, cursor) > 1e-9) {
+    // 추적 중: 추적 기준점에서의 거리와 각도 (숫자를 치면 그 거리)
+    const d = sub(cursor, track.from);
+    let ang = (Math.atan2(d.y, d.x) * 180) / Math.PI;
+    if (ang < 0) ang += 360;
+    const what = track.hit ? '추적 교차' : track.lines.length > 1 ? '추적 교점' : last && dist(track.from, last) < 1e-9 ? (toggles.polar ? '극좌표' : '직교') : '추적';
+    dyn.textContent = `${what}: ${fmt(Math.hypot(d.x, d.y), doc.dimStyle.precision)} < ${fmt(ang, 1)}°`;
+    dyn.style.display = 'block';
+    dyn.style.left = `${lastTouch ? 8 : mouseScreen.x + 18}px`;
+    dyn.style.top = `${lastTouch ? canvas.clientHeight - 32 : mouseScreen.y + 18}px`;
+    return;
+  }
   if (!mouseScreen || !last || picking || mirrorAsk || (!gripDrag && !['line', 'polyline', 'rect', 'circle', 'move', 'copy', 'rotate', 'mirror', 'offset'].includes(tool))) {
     dyn.style.display = 'none';
     return;
@@ -2089,7 +2189,11 @@ function startPaste() {
 
 function toggle(k: keyof typeof toggles) {
   toggles[k] = !toggles[k];
-  document.querySelectorAll<HTMLButtonElement>(`[data-toggle="${k}"]`).forEach((b) => b.classList.toggle('on', toggles[k]));
+  // 직교와 극좌표는 함께 켜지지 않음 (AutoCAD 와 같음)
+  const other: keyof typeof toggles | null = k === 'ortho' ? 'polar' : k === 'polar' ? 'ortho' : null;
+  if (other && toggles[k]) toggles[other] = false;
+  if (k === 'otrack' && !toggles[k]) acquired = [];
+  for (const t of [k, other]) if (t) document.querySelectorAll<HTMLButtonElement>(`[data-toggle="${t}"]`).forEach((b) => b.classList.toggle('on', toggles[t]));
   draw();
 }
 
@@ -2355,7 +2459,7 @@ window.addEventListener('keydown', (ev) => {
     else if (!inOther && !inCmd && k === 'a') { ev.preventDefault(); visEnts().forEach((e) => selection.add(e.id)); renderProps(); draw(); }
     return;
   }
-  const fkeys: Record<string, keyof typeof toggles> = { F3: 'osnap', F7: 'grid', F8: 'ortho', F9: 'gridSnap' };
+  const fkeys: Record<string, keyof typeof toggles> = { F3: 'osnap', F7: 'grid', F8: 'ortho', F9: 'gridSnap', F10: 'polar', F11: 'otrack' };
   if (fkeys[ev.key]) {
     ev.preventDefault();
     toggle(fkeys[ev.key]);

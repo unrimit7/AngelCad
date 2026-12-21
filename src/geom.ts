@@ -518,3 +518,108 @@ export function orthoSnap(ents: Entity[], last: Pt, p: Pt, tol: number): SnapPt 
   }
   return best;
 }
+
+// ---------- 객체 스냅 추적 (OTRACK), 극좌표 추적 ----------
+
+/** 추적선: 점 o 에서 각도 ang(라디안) 방향으로 뻗는 무한 직선 */
+export interface TrackLine {
+  o: Pt;
+  ang: number;
+}
+export interface TrackSource {
+  p: Pt;
+  angles: number[];
+}
+export interface TrackResult {
+  p: Pt;
+  lines: TrackLine[];
+  /** 거리 입력 기준: 이 점에서 dir 방향으로 */
+  from: Pt;
+  dir: Pt;
+  /** 추적선이 도형과 만나는 점이면 true */
+  hit?: boolean;
+}
+
+/** 각도 단위 inc(도)로 0~180 의 추적 각도 목록 (라디안). 추적선은 양쪽으로 뻗으므로 반 바퀴면 됨 */
+export function trackAngles(inc: number): number[] {
+  const out: number[] = [];
+  for (let a = 0; a < 180 - 1e-9; a += inc) out.push((a * Math.PI) / 180);
+  return out;
+}
+
+const lineDir = (l: TrackLine): Pt => ({ x: Math.cos(l.ang), y: Math.sin(l.ang) });
+
+/** 두 무한 직선의 교점. 평행이면 null */
+function crossLines(a: TrackLine, b: TrackLine): Pt | null {
+  const d1 = lineDir(a);
+  const d2 = lineDir(b);
+  const den = d1.x * d2.y - d1.y * d2.x;
+  if (Math.abs(den) < 1e-9) return null;
+  const w = sub(b.o, a.o);
+  const t = (w.x * d2.y - w.y * d2.x) / den;
+  return add(a.o, mul(d1, t));
+}
+
+/** 점 p 를 직선 l 에 수선의 발 */
+function footOn(l: TrackLine, p: Pt): Pt {
+  const d = lineDir(l);
+  const t = (p.x - l.o.x) * d.x + (p.y - l.o.y) * d.y;
+  return add(l.o, mul(d, t));
+}
+
+/** 직선 위 점 q 에 대한 거리 입력 방향: 기준점에서 q 쪽 */
+function towards(l: TrackLine, q: Pt): { from: Pt; dir: Pt } {
+  const d = lineDir(l);
+  const t = (q.x - l.o.x) * d.x + (q.y - l.o.y) * d.y;
+  return { from: l.o, dir: t >= 0 ? d : mul(d, -1) };
+}
+
+/**
+ * 추적: 획득한 점(과 극좌표 기준점)에서 뻗는 추적선 중 커서 가까운(tol) 것에 맞춤.
+ *  - 두 추적선이 커서 가까이서 만나면 그 교점
+ *  - 추적선이 커서 근처 도형과 만나면 그 점
+ *  - 아니면 추적선 위 가장 가까운 점
+ * constraint 가 있으면(직교 모드의 직전 점 선) 그 선과 추적선의 교점만 봄
+ */
+export function trackSnap(ents: Entity[], sources: TrackSource[], p: Pt, tol: number, constraint?: TrackLine): TrackResult | null {
+  const lines: TrackLine[] = sources.flatMap((s) => s.angles.map((ang) => ({ o: s.p, ang })));
+  if (constraint) {
+    let best: TrackResult | null = null;
+    const q0 = footOn(constraint, p);
+    for (const l of lines) {
+      const x = crossLines(constraint, l);
+      if (!x || dist(x, q0) > tol) continue;
+      if (!best || dist(x, q0) < dist(best.p, q0)) best = { p: x, lines: [l], ...towards(constraint, x) };
+    }
+    return best;
+  }
+  const near = lines
+    .map((l) => ({ l, q: footOn(l, p) }))
+    .filter((c) => dist(c.q, p) <= tol)
+    .sort((a, b) => dist(a.q, p) - dist(b.q, p));
+  if (!near.length) return null;
+  // 두 추적선의 교점
+  let best: TrackResult | null = null;
+  for (let i = 0; i < near.length; i++) {
+    for (let j = i + 1; j < near.length; j++) {
+      if (dist(near[i].l.o, near[j].l.o) < 1e-9) continue; // 같은 점의 두 선은 그 점 자신
+      const x = crossLines(near[i].l, near[j].l);
+      if (!x || dist(x, p) > tol * 1.5) continue;
+      if (!best || dist(x, p) < dist(best.p, p)) best = { p: x, lines: [near[i].l, near[j].l], ...towards(near[i].l, x) };
+    }
+  }
+  if (best) return best;
+  const { l, q } = near[0];
+  // 추적선이 도형과 만나는 점
+  const d = lineDir(l);
+  const ray: Curve = { k: 'seg', a: l.o, b: add(l.o, d) };
+  let hit: Pt | null = null;
+  for (const c of curvesNear(ents, q, tol)) {
+    for (const t of intersectParams(ray, c, true)) {
+      const x = curvePoint(ray, t);
+      if (dist(x, q) <= tol && (!hit || dist(x, q) < dist(hit, q))) hit = x;
+    }
+  }
+  if (hit) return { p: hit, lines: [l], ...towards(l, hit), hit: true };
+  return { p: q, lines: [l], ...towards(l, q) };
+}
