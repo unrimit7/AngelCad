@@ -1,7 +1,8 @@
 // 복사/붙여넣기 클립보드 테스트: 기준점, 새 id, 치수 연동, 레이어
 import { describe, expect, it } from 'vitest';
 import { addMissingLayers, makeClip, pasteClip } from '../src/clip';
-import { newDoc, type DimEnt, type RadDimEnt } from '../src/model';
+import { newDoc, type DimEnt, type Entity, type RadDimEnt } from '../src/model';
+import { buildSolid, loadManifold } from '../src/solid';
 
 const P = (x: number, y: number) => ({ x, y });
 
@@ -66,6 +67,43 @@ describe('클립보드', () => {
   it('투상도 조각을 붙이면 보통 도형', () => {
     const out = pasteClip(makeClip(setup(), new Set(['v1']))!, P(5, 5));
     expect(out[0].view).toBeUndefined();
+  });
+
+  describe('빼기 대상이 같이 복사되지 않은 붙여넣기', () => {
+    // 차체를 깎는 휠 아치 구멍 안에 바퀴: 바퀴와 구멍만 복사
+    const body: Entity = { id: 'body', type: 'rect', a: P(0, 0), b: P(100, 40), height: 20 };
+    const well: Entity = { id: 'well', type: 'rect', a: P(10, 10), b: P(40, 40), height: 20, solidOp: 'cut', cutTargets: ['body'] };
+    const wheel: Entity = { id: 'wheel', type: 'circle', c: P(25, 25), r: 8, height: 10 };
+    const car = () => ({ ...newDoc(), entities: [body, well, wheel] });
+    const cutOf = (es: Entity[]) => es.find((e) => e.solidOp === 'cut')!;
+
+    it('같은 도면: 원래 대상을 유지해서 붙인 바퀴가 3D 에 남음', async () => {
+      const M = await loadManifold();
+      const doc = car();
+      const before = buildSolid(M, doc)!;
+      const out = pasteClip(makeClip(doc, new Set(['well', 'wheel']))!, P(10, 100), doc.entities);
+      expect(cutOf(out).cutTargets).toEqual(['body']);
+      const after = buildSolid(M, { ...doc, entities: [...doc.entities, ...out] })!;
+      expect(after.parts).toBe(before.parts + 1);
+    });
+
+    it('다른 도면: 같이 붙인 바퀴도, 그 도면의 살도 안 깎음', async () => {
+      const M = await loadManifold();
+      const plate: Entity = { id: 'plate', type: 'rect', a: P(0, 0), b: P(100, 100), height: 5 };
+      const out = pasteClip(makeClip(car(), new Set(['well', 'wheel']))!, P(200, 0), [plate]);
+      expect(buildSolid(M, { ...newDoc(), entities: [plate, ...out] })!.parts).toBe(2);
+    });
+
+    it('다른 도면에 구멍만 붙이면 예전처럼 겹치는 살을 모두 깎음', () => {
+      const out = pasteClip(makeClip(car(), new Set(['well']))!, P(0, 0), []);
+      expect(cutOf(out).cutTargets).toBeUndefined();
+    });
+
+    it('대상도 같이 복사하면 복사본끼리 이음', () => {
+      const doc = car();
+      const out = pasteClip(makeClip(doc, new Set(['body', 'well', 'wheel']))!, P(0, 100), doc.entities);
+      expect(cutOf(out).cutTargets).toEqual([out[0].id]);
+    });
   });
 
   it('없는 레이어만 추가', () => {

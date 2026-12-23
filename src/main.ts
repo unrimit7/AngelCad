@@ -324,7 +324,7 @@ function copySelected(f: (e: Entity) => Entity): Entity[] {
   const src = doc.entities.filter((e) => selection.has(e.id));
   const ids = new Map(src.map((e) => [e.id, newId()]));
   const out = src.map((e) => ({ ...f(e), id: ids.get(e.id)! }));
-  remapSolidRefs(out, ids, true);
+  remapSolidRefs(out, ids);
   return out;
 }
 
@@ -741,7 +741,7 @@ function pushPoint(p: Pt) {
     case 'paste': {
       if (!pasting) return setTool('select');
       const c = pasting;
-      const ents = pasteClip(c, p);
+      const ents = pasteClip(c, p, doc.entities);
       commit(() => {
         addMissingLayers(doc, c.layers);
         doc.entities.push(...ents);

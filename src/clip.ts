@@ -1,6 +1,6 @@
 // Ctrl+C/X/V 클립보드: 고른 도형을 기준점(왼쪽 아래)과 함께 담고, 새 id 로 붙여넣기
 import { entityBBox, translateEntity } from './geom';
-import { cloneEntity, newId, remapSolidRefs, type CadDoc, type Entity, type Layer, type Pt } from './model';
+import { cloneEntity, is3D, newId, remapSolidRefs, type CadDoc, type Entity, type Layer, type Pt } from './model';
 
 export interface Clip {
   ents: Entity[];
@@ -30,8 +30,8 @@ export function makeClip(doc: CadDoc, ids: Set<string>, base?: Pt): Clip | null 
   return base ? { ents, layers, base: { ...base }, picked: true } : { ents, layers, base: { x: minX, y: minY } };
 }
 
-/** 클립보드 도형을 base 가 at 에 오게 옮긴 새 도형들. 치수 연동은 같이 붙여넣은 도형 끼리만 남김 */
-export function pasteClip(clip: Clip, at: Pt): Entity[] {
+/** 클립보드 도형을 base 가 at 에 오게 옮긴 새 도형들. 치수 연동은 같이 붙여넣은 도형 끼리만 남김. into 는 붙여넣을 도면의 도형들 (빼기 대상이 거기 있는지 봄) */
+export function pasteClip(clip: Clip, at: Pt, into: Entity[] = []): Entity[] {
   const d = { x: at.x - clip.base.x, y: at.y - clip.base.y };
   const ids = new Map(clip.ents.map((e) => [e.id, newId()]));
   const out = clip.ents.map((src) => {
@@ -51,8 +51,16 @@ export function pasteClip(clip: Clip, at: Pt): Entity[] {
     }
     return e;
   });
-  // 다른 도면에 붙일 수도 있어 같이 복사되지 않은 빼기 대상은 뺌
-  remapSolidRefs(out, ids, false);
+  remapSolidRefs(out, ids);
+  // 이 도면에 없는 빼기 대상은 뺌. 남는 대상이 없을 때 대상을 지우면 겹치는 살을 모두 깎으므로,
+  // 살을 같이 붙이면 그 살이 사라지지 않게 원래 대상을 그대로 둠 (아무것도 안 깎음)
+  const have = new Set([...into, ...out].map((e) => e.id));
+  const withBody = out.some((e) => is3D(e) && e.solidOp !== 'cut');
+  for (const e of out) {
+    const live = e.cutTargets?.filter((id) => have.has(id));
+    if (live?.length) e.cutTargets = live;
+    else if (!withBody) delete e.cutTargets;
+  }
   return out;
 }
 

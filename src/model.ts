@@ -430,15 +430,11 @@ export function is3D(e: Entity): boolean {
 
 /**
  * 복사해서 id 가 바뀐 도형들의 빼기 대상·로프트 단면 id 를 새 id 로. 같이 복사되지 않은 대상은
- * keepOthers 면 원래 id 그대로(같은 도면 안 복사), 아니면 뺌(다른 도면에 붙여넣기). 단면이 다 같이 복사되지 않은 로프트는 풂
+ * 원래 id 그대로. 단면이 다 같이 복사되지 않은 로프트는 풂
  */
-export function remapSolidRefs(es: Entity[], ids: Map<string, string>, keepOthers: boolean): void {
+export function remapSolidRefs(es: Entity[], ids: Map<string, string>): void {
   for (const e of es) {
-    if (e.cutTargets) {
-      const t = e.cutTargets.map((id) => ids.get(id) ?? (keepOthers ? id : '')).filter(Boolean);
-      if (t.length) e.cutTargets = t;
-      else delete e.cutTargets;
-    }
+    if (e.cutTargets) e.cutTargets = e.cutTargets.map((id) => ids.get(id) ?? id);
     if (e.loft) {
       if (e.loft.every((id) => ids.has(id))) e.loft = e.loft.map((id) => ids.get(id)!);
       else delete e.loft;
