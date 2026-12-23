@@ -220,15 +220,16 @@ export function toDXF(doc: CadDoc): string {
       return;
     }
     if (e.type === 'insert') {
-      // 블록 참조: 뒤집힘은 x 배율 -1
+      // 블록 참조: 뒤집힘은 x 배율을 음수로
+      const k = e.scale ?? 1;
       start('INSERT');
       g(2, blockName.get(e.name)!);
       g(10, e.p.x);
       g(20, e.p.y);
       g(30, 0);
-      g(41, e.flip ? -1 : 1);
-      g(42, 1);
-      g(43, 1);
+      g(41, e.flip ? -k : k);
+      g(42, k);
+      g(43, k);
       g(50, ((e.angle ?? 0) * 180) / Math.PI);
       return;
     }

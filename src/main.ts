@@ -14,7 +14,7 @@ import { chamferText, closestOnSeg, nearestEdge, threadText } from './callout';
 import { blocksFromJson, docBlocks, libraryFile, loadLibrary, makeBlock, mergeLibrary, newInsert, nextBlockName, putLibrary, saveLibrary, type BlockDef } from './blocks';
 import {
   arc3, arcCSE, asPolyline, explodeEntity, extendEntity, filletAll, filletLines, filletVertex, joinEntities, mirror, offsetEntity,
-  baseElevation, pickOn, rotation, setBaseElevation, sharedVertex, transformEntity, trimEntity, type Xform,
+  baseElevation, pickOn, parseRatio, rotation, scaling, setBaseElevation, sharedVertex, transformEntity, trimEntity, type Xform,
 } from './edit';
 import { hangulToKeys } from './hangul';
 import { gripsOf, moveGrip } from './grip';
@@ -28,12 +28,12 @@ import { APP_VERSION, checkForUpdate, setupInstall, setupUpdates } from './pwa';
 
 type Tool =
   | 'select' | 'line' | 'polyline' | 'rect' | 'circle' | 'arc' | 'text' | 'dim' | 'adim' | 'rdim' | 'ddim'
-  | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join' | 'paste' | 'copybase' | 'gtol' | 'datum' | 'rough' | 'note' | 'chamdim' | 'thread' | 'balloon' | 'bom' | 'block' | 'insertblk';
+  | 'move' | 'copy' | 'rotate' | 'mirror' | 'scale' | 'offset' | 'trim' | 'extend' | 'fillet' | 'explode' | 'join' | 'paste' | 'copybase' | 'gtol' | 'datum' | 'rough' | 'note' | 'chamdim' | 'thread' | 'balloon' | 'bom' | 'block' | 'insertblk';
 
 const TOOL_NAMES: Record<Tool, string> = {
   select: '선택', line: '선', polyline: '연속선', rect: '사각형', circle: '원', arc: '호', text: '글자',
   dim: '선형 치수', adim: '정렬 치수', rdim: '반지름 치수', ddim: '지름 치수', move: '이동', copy: '복사',
-  rotate: '회전', mirror: '대칭', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합', paste: '붙여넣기', copybase: '기준점 복사', gtol: '기하공차', datum: '데이텀', rough: '표면 거칠기', note: '지시선', chamdim: '모따기 표기', thread: '나사 표기', balloon: '풍선', bom: '부품표', block: '블록 만들기', insertblk: '블록 삽입',
+  rotate: '회전', mirror: '대칭', scale: '확대/축소', offset: '간격띄우기', trim: '자르기', extend: '연장', fillet: '모깎기', explode: '분해', join: '결합', paste: '붙여넣기', copybase: '기준점 복사', gtol: '기하공차', datum: '데이텀', rough: '표면 거칠기', note: '지시선', chamdim: '모따기 표기', thread: '나사 표기', balloon: '풍선', bom: '부품표', block: '블록 만들기', insertblk: '블록 삽입',
 };
 
 /** 명령어 (AutoCAD 단축 명령과 같게). 치고 Space/Enter */
@@ -41,11 +41,11 @@ const COMMANDS: Record<string, Tool | 'erase' | 'fit' | 'layers' | 'views' | 'sh
   l: 'line', line: 'line', pl: 'polyline', p: 'polyline', rec: 'rect', r: 'rect', c: 'circle', ci: 'circle', a: 'arc', arc: 'arc',
   t: 'text', dt: 'text', d: 'dim', dli: 'dim', dal: 'adim', dra: 'rdim', ddi: 'ddim', tol: 'gtol', tolerance: 'gtol', datum: 'datum', copybase: 'copybase',
   rough: 'rough', le: 'note', leader: 'note', qleader: 'note', dch: 'chamdim', chamferdim: 'chamdim', dth: 'thread', thread: 'thread', balloon: 'balloon', bal: 'balloon', bom: 'bom', b: 'block', block: 'block', i: 'insert', insert: 'insert',
-  m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
+  m: 'move', co: 'copy', cp: 'copy', ro: 'rotate', mi: 'mirror', sc: 'scale', scale: 'scale', o: 'offset', tr: 'trim', ex: 'extend', f: 'fillet',
   x: 'explode', j: 'join', e: 'erase', z: 'fit', la: 'layers', vb: 'views', viewbase: 'views', sheet: 'sheet', sec: 'section', section: 'section', loft: 'loft',
 };
 /** 명령 전에 객체를 먼저 골라야 하는 명령 */
-const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'explode', 'join', 'copybase', 'block'];
+const NEEDS_SEL: Tool[] = ['move', 'copy', 'rotate', 'mirror', 'scale', 'explode', 'join', 'copybase', 'block'];
 
 const AUTOSAVE_KEY = 'mycad.autosave.v1';
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -65,6 +65,9 @@ let filletR = 0; // 모깎기 반지름
 let filletAskR = false;
 let filletPoly = false; // 모깎기: 연속선 전체 모서리
 let filletFirst: { e: Entity; p: Pt } | null = null;
+/** 확대/축소: 길이를 지정할 변(원은 지름). 있으면 숫자는 비율이 아니라 그 변의 새 길이 */
+let scaleRef: { name: string; len: number; prims: Prim[] } | null = null;
+let scaleTwoPts = false; // 확대/축소: 두 점으로 길이 재는 중
 let mirrorAsk = false; // 대칭: 원본 삭제 여부 묻는 중
 /** 마지막으로 쓴 기하공차 틀 내용 (다음 틀의 기본값) */
 /** 마지막 표면 거칠기 (다음 기호 기본값) */
@@ -264,6 +267,8 @@ function setTool(t: Tool) {
   filletPoly = false;
   filletFirst = null;
   mirrorAsk = false;
+  scaleRef = null;
+  scaleTwoPts = false;
   gripDrag = null;
   document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
   if (NEEDS_SEL.includes(t)) picking = selection.size === 0;
@@ -323,7 +328,27 @@ function copySelected(f: (e: Entity) => Entity): Entity[] {
   return out;
 }
 
-/** 고른 객체에 회전/대칭 적용. keep 이면 원본을 두고 새로 만듦 */
+/** 고른 객체를 pts[0] 기준으로 k 배. 3D 부품의 바닥 Z(고른 것 중 가장 낮은 살)는 그대로 */
+const scaleXform = (k: number) => scaling(pts[0], k, baseElevation(doc.entities.filter((e) => selection.has(e.id) && is3D(e))));
+
+/** 확대/축소에 넣은 숫자를 배율로: 변을 골랐으면 새 길이 ÷ 지금 길이, 아니면 그대로 비율 */
+function scaleFactor(raw: string): number | null {
+  const v = parseRatio(raw);
+  return v && v / (scaleRef?.len ?? 1);
+}
+
+/** 확대/축소에서 길이를 지정할 변: 곧은 변은 길이, 원은 지름, 호는 반지름, 치수는 그 값 */
+function pickScaleRef(p: Pt): typeof scaleRef {
+  const e = pickEntity(p, (x) => isShape(x) || x.type === 'dim' || x.type === 'rdim');
+  if (!e) return null;
+  if (e.type === 'dim' || e.type === 'rdim') return { name: '치수', len: dimValue(e), prims: entityPrims(e, doc.dimStyle) };
+  if (e.type === 'circle') return { name: '지름', len: e.r * 2, prims: entityPrims(e, doc.dimStyle) };
+  if (e.type === 'arc') return { name: '반지름', len: e.r, prims: entityPrims(e, doc.dimStyle) };
+  const s = nearestEdge(e, p);
+  return s && { name: '변 길이', len: dist(s[0], s[1]), prims: [{ kind: 'seg', a: s[0], b: s[1] }] };
+}
+
+/** 고른 객체에 회전/대칭/확대·축소 적용. keep 이면 원본을 두고 새로 만듦 */
 function applyXform(x: Xform, keep: boolean) {
   commit(() => {
     if (keep) doc.entities.push(...copySelected((e) => transformEntity(cloneEntity(e), x)));
@@ -350,7 +375,7 @@ function pickEntity(p: Pt, ok: (e: Entity) => boolean = () => true): Entity | nu
 
 /** 도형을 직접 클릭하는 단계인지 (스냅 없이 고르는 상자 커서) */
 function objPickMode(): boolean {
-  return picking || ['trim', 'extend', 'fillet', 'explode', 'join'].includes(tool) || (tool === 'offset' && !offsetAsk && !offsetTarget);
+  return picking || ['trim', 'extend', 'fillet', 'explode', 'join'].includes(tool) || (tool === 'offset' && !offsetAsk && !offsetTarget) || (tool === 'scale' && pts.length === 1 && !scaleRef && !scaleTwoPts);
 }
 
 function replaceEntity(id: string, ...withEnts: Entity[]) {
@@ -473,6 +498,12 @@ function updatePrompt() {
     case 'rotate': p = n === 0 ? '회전: 기준점' : '회전: 각도 (숫자 입력 가능, 반시계 +)'; break;
     case 'mirror':
       p = mirrorAsk ? '대칭: 원본을 지울까요? [예(Y)/아니오(N)] <N>' : n === 0 ? '대칭: 대칭선 첫 점' : '대칭: 대칭선 둘째 점';
+      break;
+    case 'scale':
+      p = n === 0 ? '확대/축소: 기준점 (이 점은 제자리에 있어요)'
+        : scaleRef ? `확대/축소: 지금 ${scaleRef.name} ${r3(scaleRef.len)}, 새 길이 입력`
+        : scaleTwoPts ? `확대/축소: 길이를 잴 ${n === 1 ? '첫' : '둘째'} 점`
+        : '확대/축소: 길이를 정할 변·원·치수 클릭 [두 점(R)], 또는 비율 입력 (2, 0.5, 1/2)';
       break;
     case 'offset':
       p = offsetAsk ? `간격띄우기: 거리 입력 또는 두 점 클릭 <${r3(offsetDist)}>`
@@ -627,6 +658,21 @@ function pushPoint(p: Pt) {
       if (last && dist(last, p) < 1e-9) break;
       pts.push(p);
       if (pts.length === 2) mirrorAsk = true;
+      break;
+    case 'scale':
+      if (!last) pts.push(p);
+      else if (scaleRef) toast('새 길이를 숫자로 입력하세요');
+      else if (scaleTwoPts) {
+        if (pts.length === 1) pts.push(p);
+        else if (dist(last, p) > 1e-9) {
+          scaleRef = { name: '두 점 거리', len: dist(last, p), prims: [{ kind: 'seg', a: last, b: p }] };
+          pts.length = 1;
+        }
+      } else {
+        const r = pickScaleRef(rawCursor);
+        if (r && r.len > 1e-9) scaleRef = r;
+        else toast('변, 원, 호, 치수를 클릭하거나 비율을 입력하세요 (두 점 사이 길이는 R)');
+      }
       break;
     case 'offset':
       if (offsetAsk) {
@@ -808,6 +854,16 @@ function submitCmd() {
     applyXform(rotation(pts[0], (parseFloat(raw) * Math.PI) / 180), false);
     selection.clear();
     return setTool('select');
+  }
+  if (tool === 'scale' && pts.length === 1 && !picking) {
+    if (key === 'r' && !scaleRef) { scaleTwoPts = true; return back(); }
+    const k = scaleTwoPts && !scaleRef ? null : scaleFactor(raw);
+    if (k) {
+      applyXform(scaleXform(k), false);
+      selection.clear();
+      return setTool('select');
+    }
+    if (!scaleTwoPts || scaleRef) return toast(scaleRef ? '새 길이는 0 보다 큰 숫자로 입력하세요' : '비율은 0 보다 큰 숫자로 입력하세요 (예: 2, 0.5, 1/2)');
   }
   if (tool === 'offset' && offsetAsk && isNum) {
     if (parseFloat(raw) > 0) { offsetDist = parseFloat(raw); offsetAsk = false; pts = []; }
@@ -1097,7 +1153,7 @@ function draw() {
     const d = sub(cursor, pasting.base);
     for (const e of pasting.ents) drawPrims(entityPrims(translateEntity(e, d), doc.dimStyle), COLORS.prev, true);
   }
-  // 회전/대칭 미리보기
+  // 회전/대칭/확대·축소 미리보기
   const ghost = (x: Xform) => {
     for (const e of doc.entities) if (selection.has(e.id)) drawPrims(entityPrims(transformEntity(e, x), doc.dimStyle), COLORS.prev, true);
   };
@@ -1110,6 +1166,12 @@ function draw() {
     if (dist(pts[0], b) > 1e-9) ghost(mirror(pts[0], b));
     drawPrims([{ kind: 'seg', a: pts[0], b }], COLORS.prev, true);
   }
+  if (!picking && tool === 'scale' && pts.length === 1) {
+    const k = scaleTwoPts && !scaleRef ? null : scaleFactor(cmd.value);
+    if (k) ghost(scaleXform(k));
+    if (scaleRef) drawPrims(scaleRef.prims, COLORS.prev);
+  }
+  if (tool === 'scale' && pts.length === 2) drawPrims([{ kind: 'seg', a: pts[1], b: cursor }], COLORS.prev, true);
   if (tool === 'offset' && offsetTarget) {
     drawPrims(entityPrims(offsetTarget, doc.dimStyle), COLORS.sel, true);
     const o = offsetEntity(offsetTarget, offsetDist, rawCursor);
@@ -1379,7 +1441,7 @@ function renderProps() {
         <b>그리기</b> L 선 · PL 연속선 · REC 사각형 · C 원 · A 호 · T 글자<br/>
         <b>치수</b> D(DLI) 선형 · DAL 정렬 · DRA 반지름 · DDI 지름 · TOL 기하공차 · DATUM 데이텀 · ROUGH 표면 거칠기 · DCH 모따기(C1) · DTH 나사(M6) · LE 지시선 글자 · BALLOON 품번 풍선 · BOM 부품표<br/>
         <b>블록</b> B 만들기 · I 넣기<br/>
-        <b>수정</b> M 이동 · CO 복사 · RO 회전 · MI 대칭 · O 간격띄우기 · TR 자르기 · EX 연장 · F 모깎기 · X 분해 · J 결합 · E 삭제<br/>
+        <b>수정</b> M 이동 · CO 복사 · RO 회전 · MI 대칭 · SC 확대/축소(기준점 → 변·원·치수 클릭 후 새 길이, 또는 바로 비율 2, 0.5, 1/2. 3D 높이도 같은 비율) · O 간격띄우기 · TR 자르기 · EX 연장 · F 모깎기 · X 분해 · J 결합 · E 삭제<br/>
         <b>클립보드</b> Ctrl+C 복사 · Ctrl+Shift+C(COPYBASE) 기준점 골라 복사 · Ctrl+X 잘라내기 · Ctrl+V 붙여넣기 (기준점, 없으면 고른 도형의 왼쪽 아래가 커서에 와요. 클릭하거나 좌표 입력, 다른 도면에도 붙여요. 터치 모드는 아래 복사/붙여넣기 버튼)<br/>
         <b>보기</b> Z 전체보기 · LA 레이어 · Ctrl+F 글자 찾기 · <b>넓게</b> 버튼은 메뉴를 숨기고 도면만 크게 (위 오른쪽 <b>메뉴</b>로 되돌리기)<br/><br/>
         <b>색·선 종류</b> 도형을 선택하면 오른쪽에서 레이어, 색, 선 종류를 바꿀 수 있어요. 치수는 글자 크기도 따로 바꿀 수 있어요<br/><br/>
@@ -1435,7 +1497,7 @@ function renderProps() {
         break;
       case 'insert':
         title = `블록 '${escHtml(e.name)}' (도형 ${e.ents.length}개)`;
-        num('p.x', 'X', e.p.x); num('p.y', 'Y', e.p.y); num('angd', '각도(°)', ((e.angle ?? 0) * 180) / Math.PI);
+        num('p.x', 'X', e.p.x); num('p.y', 'Y', e.p.y); num('angd', '각도(°)', ((e.angle ?? 0) * 180) / Math.PI); num('scale', '배율', e.scale ?? 1);
         fields.push(`<div class="field"><label></label><span class="muted">고치려면 X(분해) 후 다시 B 로 같은 이름 블록을 만들면 모두 바뀌어요</span></div>`);
         break;
       case 'rdim':
@@ -1783,6 +1845,7 @@ function applyProp(key: string, input: HTMLInputElement) {
       else setPath(e, key, v);
     } else if (e.type === 'insert') {
       if (key === 'angd') e.angle = (v * Math.PI) / 180;
+      else if (key === 'scale' && v > 0) e.scale = v;
       else setPath(e, key, v);
     } else if (e.type === 'text') {
       if (key === 'size' && v > 0) e.size = v;
@@ -2670,6 +2733,7 @@ function gotoFind(step: number) {
   draw();
 }
 
+cmd.addEventListener('input', () => { if (tool === 'scale') draw(); }); // 확대/축소 미리보기
 findInput.addEventListener('input', runFind);
 findInput.addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter') {
@@ -2695,6 +2759,7 @@ function pressKey(k: string) {
   if (k === 'back') cmd.value = cmd.value.slice(0, -1);
   else if (k === 'abc') return cmd.focus(); // 휴대폰 자판이 뜸
   else cmd.value += k;
+  draw();
 }
 
 function setTouchUI(on: boolean, remember = false) {

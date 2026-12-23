@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { blocksFromJson, docBlocks, libraryFile, loadLibrary, makeBlock, mergeLibrary, newInsert, nextBlockName, redefine } from '../src/blocks';
 import { entityPrims, snapPoints, translateEntity } from '../src/geom';
-import { explodeEntity, mirror, rotation, transformEntity } from '../src/edit';
+import { explodeEntity, mirror, rotation, scaling, transformEntity } from '../src/edit';
 import { newDoc, type Entity, type InsertEnt, type LineEnt } from '../src/model';
 import { toDXF } from '../src/export';
 import { parseDXF } from '../src/dxf';
@@ -54,6 +54,23 @@ describe('블록', () => {
     const back = transformEntity(e, mirror(P(10, 0), P(10, 1))) as InsertEnt;
     expect(back.flip).toBeFalsy();
     expect(Math.abs(Math.sin(back.angle ?? 0))).toBeLessThan(1e-9);
+  });
+
+  it('확대한 삽입: 그림, 분해, DXF 가 같은 크기 (대칭·회전 뒤에도)', () => {
+    const doc = setup();
+    const ins = makeBlock(doc, new Set(['l', 'c']), P(10, 10), 'b');
+    let e = transformEntity(transformEntity(ins, mirror(P(10, 0), P(10, 1))), rotation(P(10, 10), Math.PI / 2));
+    e = transformEntity(transformEntity(e, scaling(P(0, 0), 2)), scaling(P(0, 0), 1.5));
+    expect((e as InsertEnt).scale).toBe(3);
+    doc.entities = [e];
+    const parts = [explodeEntity(e, doc.dimStyle)!, parseDXF(toDXF(doc)).doc.entities];
+    for (const es of parts) {
+      close((es.find((x) => x.type === 'line') as LineEnt).b, P(30, 0));
+      expect(es.find((x) => x.type === 'circle')).toMatchObject({ r: expect.closeTo(6, 6) });
+    }
+    const seg = entityPrims(e, doc.dimStyle).find((p) => p.kind === 'seg')!;
+    close(seg.kind === 'seg' ? seg.b : P(9, 9), P(30, 0));
+    expect(entityPrims(e, doc.dimStyle).find((p) => p.kind === 'circle')).toMatchObject({ r: 6 });
   });
 
   it('이동, 스냅점, 다시 정의', () => {

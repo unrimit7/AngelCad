@@ -4,7 +4,7 @@ import type { ManifoldToplevel } from 'manifold-3d';
 import { axisAt, axisOffset, buildSolid, isWatertight, loadManifold } from '../src/solid';
 import { crc32, to3MF, toSTL } from '../src/meshfile';
 import { newDoc, type Entity } from '../src/model';
-import { joinEntities } from '../src/edit';
+import { joinEntities, scaling, transformEntity } from '../src/edit';
 
 let M: ManifoldToplevel;
 beforeAll(async () => {
@@ -21,6 +21,14 @@ describe('3D 솔리드', () => {
     expect(r.box.max).toEqual([40, 20, 10]);
     expect(r.status).toBe('NoError');
     expect(isWatertight(r.mesh)).toBe(true);
+  });
+
+  it('확대/축소하면 부피는 비율의 세제곱 (구멍, 기울기, 모서리 포함)', () => {
+    const es: Entity[] = [{ ...box, edgeTop: 1, tilt: 15, tiltDir: 30, elevation: 5 }, { id: 'h', type: 'circle', c: { x: 20, y: 10 }, r: 4, height: 30, elevation: -2, solidOp: 'cut' }];
+    const v = buildSolid(M, docOf(...es))!.volume;
+    const r = buildSolid(M, docOf(...es.map((e) => transformEntity(e, scaling({ x: 3, y: 4 }, 2, 5)))))!;
+    expect(Math.abs(r.volume / v - 8)).toBeLessThan(0.02);
+    expect(r.status).toBe('NoError');
   });
 
   it('시계 방향으로 그린 연속선도 돌출', () => {

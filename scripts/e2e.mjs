@@ -287,6 +287,36 @@ try {
   await type('z');
   await page.screenshot({ path: 'scripts/shot-edit.png' });
 
+  // ---- 확대/축소 ----
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await cv.click();
+  await type('rec'); await type('0,0'); await type('80,40');
+  await type('c'); await type('40,20'); await type('10');
+  await type('d'); await type('0,0'); await type('80,0'); await type('40,-15');
+  await page.evaluate(() => { window.__mycad.doc.entities[0].height = 10; });
+  await type('z');
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  const scaled = async (what, w) => {
+    const [r, c, d] = await ents();
+    const k = w / 80;
+    if (!near(r.b.x, w) || !near(r.b.y, 40 * k) || !near(r.height, 10 * k) || !near(c.r, 10 * k) || !near(d.b.x, w)) fail(`확대/축소 ${what} ` + JSON.stringify([r, c, d]));
+    await type('z');
+  };
+  const start = async () => { await page.keyboard.press('Control+a'); await type('sc'); await type('0,0'); };
+  await start(); await type('1/2'); await scaled('비율', 40);
+  // 아래 변(40)을 클릭하고 새 길이 100
+  await start(); await click(12, 0);
+  await page.keyboard.type('100');
+  await page.screenshot({ path: 'scripts/shot-scale.png' });
+  await page.keyboard.press('Enter'); await scaled('변 길이', 100);
+  // 원(지름 25)을 클릭하고 지름 20
+  await start(); await click(62.5, 25); await type('20'); await scaled('지름', 80);
+  // 두 점(R): 대각선이 아닌 0,0 → 40,0 이 80 이 되게
+  await start(); await type('r'); await type('0,0'); await type('40,0'); await type('80'); await scaled('두 점', 160);
+  // 잘못된 값은 그대로, Esc 로 취소
+  await start(); await type('0'); await page.keyboard.press('Escape'); await scaled('취소', 160);
+
   // ---- Ctrl 맞춤 ----
   await page.evaluate(() => localStorage.clear());
   await page.reload();

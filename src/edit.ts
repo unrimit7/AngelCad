@@ -1,4 +1,4 @@
-// 수정 명령의 계산: 호 만들기, 자르기, 연장, 간격띄우기, 모깎기, 회전, 대칭, 분해, 결합
+// 수정 명령의 계산: 호 만들기, 자르기, 연장, 간격띄우기, 모깎기, 회전, 대칭, 확대/축소, 분해, 결합
 import { cloneEntity, newId, styleOf, type ArcEnt, type DimStyle, type Entity, type LineEnt, type PolylineEnt, type Pt } from './model';
 import { add, dist, dot, mul, norm, perp, sub } from './vec';
 import {
@@ -275,13 +275,17 @@ function offsetPolyline(e: PolylineEnt, d: number, side: Pt): PolylineEnt | null
   return { ...e, id: newId(), pts: verts, closed: e.closed, ...(has ? { bulges } : { bulges: undefined }) };
 }
 
-// ---------------- 회전 / 대칭 ----------------
+// ---------------- 회전 / 대칭 / 확대·축소 ----------------
 
 export interface Xform {
   p: (q: Pt) => Pt;
   /** 방향 각도의 변환 */
   ang: (a: number) => number;
   flip: boolean;
+  /** 크기 배율. 없으면 1 */
+  k?: number;
+  /** 배율의 높이 기준 (이 z 는 그대로). 없으면 0 */
+  z0?: number;
 }
 
 export function rotation(base: Pt, th: number): Xform {
@@ -306,17 +310,38 @@ export function mirror(p1: Pt, p2: Pt): Xform {
   };
 }
 
+/** base 를 기준으로 k 배. 3D 는 높이 z0 을 기준으로 z 방향도 같은 비율 */
+export function scaling(base: Pt, k: number, z0 = 0): Xform {
+  return { p: (q) => add(base, mul(sub(q, base), k)), ang: (a) => a, flip: false, k, z0 };
+}
+
+/** 비율 입력: 2, 0.5, 1/2. 0 보다 큰 수가 아니면 null */
+export function parseRatio(s: string): number | null {
+  const m = /^(\d+\.?\d*|\.\d+)(?:\/(\d+\.?\d*|\.\d+))?$/.exec(s.trim());
+  const k = m ? parseFloat(m[1]) / parseFloat(m[2] ?? '1') : NaN;
+  return isFinite(k) && k > 0 ? k : null;
+}
+
+/** 길이인 3D 속성 (배율을 곱함) */
+const LEN3D = ['height', 'ballHeight', 'edgeTop', 'edgeBottom', 'shell'] as const;
+
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 export function transformEntity(e: Entity, x: Xform): Entity {
   const r = transformBody(e, x);
   // 기울이는 방향도 도형과 함께 돌리거나 뒤집음
   if (e.tilt) r.tiltDir = (((x.ang(((e.tiltDir ?? 0) * Math.PI) / 180) * 180) / Math.PI) % 360 + 360) % 360;
+  const k = x.k ?? 1;
+  if (k !== 1) {
+    const z0 = x.z0 ?? 0;
+    for (const f of LEN3D) if (e[f] !== undefined) r[f] = e[f] * k;
+    if (e.elevation !== undefined) r.elevation = z0 + (e.elevation - z0) * k;
+  }
   return e.axis ? { ...r, axis: { a: x.p(e.axis.a), b: x.p(e.axis.b) } } : r;
 }
 
 function transformBody(e: Entity, x: Xform): Entity {
-  const P = x.p;
+  const P = x.p, k = x.k ?? 1;
   switch (e.type) {
     case 'line':
       return { ...e, a: P(e.a), b: P(e.b) };
@@ -330,12 +355,12 @@ function transformBody(e: Entity, x: Xform): Entity {
     case 'polyline':
       return { ...e, pts: e.pts.map(P), ...(e.bulges ? { bulges: x.flip ? e.bulges.map((b) => -b) : [...e.bulges] } : {}) };
     case 'circle':
-      return { ...e, c: P(e.c) };
+      return { ...e, c: P(e.c), r: e.r * k };
     case 'arc':
-      return x.flip ? { ...e, c: P(e.c), a0: x.ang(e.a1), a1: x.ang(e.a0) } : { ...e, c: P(e.c), a0: x.ang(e.a0), a1: x.ang(e.a1) };
+      return x.flip ? { ...e, c: P(e.c), r: e.r * k, a0: x.ang(e.a1), a1: x.ang(e.a0) } : { ...e, c: P(e.c), r: e.r * k, a0: x.ang(e.a0), a1: x.ang(e.a1) };
     case 'text':
       // 대칭일 때 글자는 뒤집지 않고 위치만 옮김 (AutoCAD MIRRTEXT=0)
-      return x.flip ? { ...e, p: P(e.p) } : { ...e, p: P(e.p), angle: x.ang(e.angle ?? 0) };
+      return x.flip ? { ...e, p: P(e.p), size: e.size * k } : { ...e, p: P(e.p), size: e.size * k, angle: x.ang(e.angle ?? 0) };
     case 'dim': {
       let kind = e.kind;
       if (kind !== 'aligned') {
@@ -345,7 +370,7 @@ function transformBody(e: Entity, x: Xform): Entity {
       return { ...e, kind, a: P(e.a), b: P(e.b), pos: P(e.pos) };
     }
     case 'rdim':
-      return { ...e, c: P(e.c), angle: x.ang(e.angle) };
+      return { ...e, c: P(e.c), r: e.r * k, angle: x.ang(e.angle) };
     case 'gtol':
       // 기하공차 틀은 늘 가로로 (위치와 지시선 끝만 옮김)
       return { ...e, p: P(e.p), ...(e.tip ? { tip: P(e.tip) } : {}) };
@@ -355,7 +380,7 @@ function transformBody(e: Entity, x: Xform): Entity {
       const d = x.ang(e.flip ? th + Math.PI : th);
       const flip = !!e.flip !== x.flip;
       const angle = normAng(flip ? d - Math.PI : d);
-      return { ...e, p: P(e.p), angle, flip: flip || undefined };
+      return { ...e, p: P(e.p), angle, flip: flip || undefined, ...(k !== 1 ? { scale: (e.scale ?? 1) * k } : {}) };
     }
   }
 }

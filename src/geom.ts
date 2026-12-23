@@ -268,9 +268,9 @@ function insertPrims(e: InsertEnt, st: DimStyle): Prim[] {
       case 'poly':
         return { ...p, pts: p.pts.map(m.p) };
       case 'circle':
-        return { ...p, c: m.p(p.c) };
+        return { ...p, c: m.p(p.c), r: p.r * m.k };
       case 'text':
-        return { ...p, p: m.p(p.p), angle: (e.angle ?? 0) + p.angle, ...(m.flip ? { align: flipAlign(p.align) } : {}) };
+        return { ...p, p: m.p(p.p), size: p.size * m.k, angle: (e.angle ?? 0) + p.angle, ...(m.flip ? { align: flipAlign(p.align) } : {}) };
     }
   });
 }

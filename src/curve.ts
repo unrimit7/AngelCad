@@ -33,13 +33,14 @@ export function isLoop(e: Entity): boolean {
   return e.type === 'circle' || e.type === 'rect' || (e.type === 'polyline' && e.closed && e.pts.length > 2);
 }
 
-/** 블록 삽입의 좌표 변환: 블록 좌표 → 도면 좌표. ang 은 방향 각도, flip 은 뒤집힘 */
+/** 블록 삽입의 좌표 변환: 블록 좌표 → 도면 좌표. ang 은 방향 각도, flip 은 뒤집힘, k 는 배율 */
 export function insertMap(e: Extract<Entity, { type: 'insert' }>) {
-  const th = e.angle ?? 0, c = Math.cos(th), s = Math.sin(th), f = e.flip ? -1 : 1;
+  const th = e.angle ?? 0, c = Math.cos(th), s = Math.sin(th), k = e.scale ?? 1, f = e.flip ? -k : k;
   return {
-    p: (q: Pt): Pt => ({ x: e.p.x + f * q.x * c - q.y * s, y: e.p.y + f * q.x * s + q.y * c }),
+    p: (q: Pt): Pt => ({ x: e.p.x + f * q.x * c - k * q.y * s, y: e.p.y + f * q.x * s + k * q.y * c }),
     ang: (a: number) => (e.flip ? th + Math.PI - a : th + a),
     flip: !!e.flip,
+    k,
   };
 }
 
@@ -47,7 +48,7 @@ export function curvesOf(e: Entity): Curve[] {
   switch (e.type) {
     case 'insert': {
       const m = insertMap(e);
-      return e.ents.flatMap(curvesOf).map((c): Curve => (c.k === 'seg' ? { k: 'seg', a: m.p(c.a), b: m.p(c.b) } : { k: 'arc', c: m.p(c.c), r: c.r, st: m.ang(c.st), sw: m.flip ? -c.sw : c.sw }));
+      return e.ents.flatMap(curvesOf).map((c): Curve => (c.k === 'seg' ? { k: 'seg', a: m.p(c.a), b: m.p(c.b) } : { k: 'arc', c: m.p(c.c), r: c.r * m.k, st: m.ang(c.st), sw: m.flip ? -c.sw : c.sw }));
     }
     case 'line':
       return [{ k: 'seg', a: e.a, b: e.b }];

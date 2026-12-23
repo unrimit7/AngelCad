@@ -1,7 +1,7 @@
 // 수정 명령(자르기, 연장, 간격띄우기, 모깎기, 회전, 대칭, 분해, 결합) 계산 테스트
 import { describe, expect, it } from 'vitest';
 import {
-  arc3, baseElevation, setBaseElevation, explodeEntity, extendEntity, filletAll, filletLines, joinEntities, mirror, offsetEntity, rotation, transformEntity, trimEntity,
+  arc3, baseElevation, setBaseElevation, explodeEntity, extendEntity, filletAll, filletLines, joinEntities, mirror, offsetEntity, parseRatio, rotation, scaling, transformEntity, trimEntity,
 } from '../src/edit';
 import { curvesOf } from '../src/curve';
 import { findSnap, shapePts } from '../src/geom';
@@ -257,5 +257,31 @@ describe('바닥 Z 함께 옮기기', () => {
     expect(baseElevation(es)).toBe(0);
     setBaseElevation(es, 53);
     expect(es.map((e) => e.elevation)).toEqual([53, 52]);
+  });
+});
+
+describe('확대/축소', () => {
+  const S = (e: Entity, k: number, z0 = 0) => transformEntity(e, scaling({ x: 10, y: 0 }, k, z0));
+
+  it('기준점은 그대로, 좌표와 반지름, 글자 크기가 k 배', () => {
+    expect(S(L('l', 10, 0, 30, 10), 2)).toMatchObject({ a: { x: 10, y: 0 }, b: { x: 50, y: 20 } });
+    expect(S({ id: 'r', type: 'rect', a: { x: 10, y: 0 }, b: { x: 30, y: 10 } }, 0.5)).toMatchObject({ type: 'rect', b: { x: 20, y: 5 } });
+    expect(S({ id: 'c', type: 'circle', c: { x: 20, y: 0 }, r: 5 }, 2)).toMatchObject({ c: { x: 30, y: 0 }, r: 10 });
+    expect(S({ id: 'a', type: 'arc', c: { x: 10, y: 0 }, r: 5, a0: 0, a1: 1 }, 2)).toMatchObject({ r: 10, a0: 0, a1: 1 });
+    expect(S({ id: 't', type: 'text', p: { x: 10, y: 0 }, text: 'A', size: 3 }, 2)).toMatchObject({ size: 6 });
+    expect(S({ id: 'd', type: 'rdim', kind: 'radius', c: { x: 10, y: 0 }, r: 5, angle: 1 }, 2)).toMatchObject({ r: 10, angle: 1 });
+  });
+
+  it('3D: 높이, 모서리, 쉘은 k 배, 바닥 Z 는 z0 기준, 기울기는 그대로', () => {
+    const e: Entity = { id: 'r', type: 'rect', a: { x: 0, y: 0 }, b: { x: 10, y: 10 }, height: 30, elevation: 25, edgeTop: 2, shell: 1, tilt: 10, tiltDir: 90, axis: { a: { x: 0, y: 0 }, b: { x: 0, y: 5 } } };
+    const r = S(e, 2, 20);
+    expect(r).toMatchObject({ height: 60, elevation: 30, edgeTop: 4, shell: 2, tilt: 10, axis: { a: { x: -10, y: 0 }, b: { x: -10, y: 10 } } });
+    expect(r.tiltDir).toBeCloseTo(90);
+    expect(S(L('l', 0, 0, 1, 0), 2)).not.toHaveProperty('height');
+  });
+
+  it('비율 입력', () => {
+    expect(['2', '0.5', '1/2', '.25'].map(parseRatio)).toEqual([2, 0.5, 0.5, 0.25]);
+    expect(['0', '-1', '1/0', 'x', '1,2', ''].map(parseRatio)).toEqual([null, null, null, null, null, null]);
   });
 });

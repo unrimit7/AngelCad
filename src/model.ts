@@ -286,6 +286,8 @@ export interface InsertEnt extends Base {
   p: Pt;
   angle?: number;
   flip?: boolean;
+  /** 배율. 없으면 1 */
+  scale?: number;
   ents: Entity[];
 }
 
