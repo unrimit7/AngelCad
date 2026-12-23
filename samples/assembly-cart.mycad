@@ -1,0 +1,582 @@
+{
+ "format": "mycad",
+ "version": 1,
+ "units": "mm",
+ "entities": [
+  {
+   "id": "body",
+   "layer": "본체",
+   "type": "rect",
+   "a": {
+    "x": 0,
+    "y": 0
+   },
+   "b": {
+    "x": 100,
+    "y": 50
+   },
+   "elevation": 8,
+   "height": 22
+  },
+  {
+   "id": "hole1",
+   "layer": "본체",
+   "type": "rect",
+   "a": {
+    "x": 20,
+    "y": -1
+   },
+   "b": {
+    "x": 25.2,
+    "y": 51
+   },
+   "elevation": 15,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 20,
+     "y": -1
+    },
+    "b": {
+     "x": 20,
+     "y": 51
+    }
+   },
+   "solidOp": "cut",
+   "cutTargets": [
+    "body"
+   ],
+   "linetype": "hidden"
+  },
+  {
+   "id": "hole1-half",
+   "layer": "본체",
+   "type": "rect",
+   "a": {
+    "x": 14.8,
+    "y": -1
+   },
+   "b": {
+    "x": 20,
+    "y": 51
+   },
+   "linetype": "hidden"
+  },
+  {
+   "id": "hole1-mark",
+   "layer": "본체",
+   "type": "circle",
+   "c": {
+    "x": 20,
+    "y": 25
+   },
+   "r": 1.5
+  },
+  {
+   "id": "hole2",
+   "layer": "본체",
+   "type": "rect",
+   "a": {
+    "x": 80,
+    "y": -1
+   },
+   "b": {
+    "x": 85.2,
+    "y": 51
+   },
+   "elevation": 15,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 80,
+     "y": -1
+    },
+    "b": {
+     "x": 80,
+     "y": 51
+    }
+   },
+   "solidOp": "cut",
+   "cutTargets": [
+    "body"
+   ],
+   "linetype": "hidden"
+  },
+  {
+   "id": "hole2-half",
+   "layer": "본체",
+   "type": "rect",
+   "a": {
+    "x": 74.8,
+    "y": -1
+   },
+   "b": {
+    "x": 80,
+    "y": 51
+   },
+   "linetype": "hidden"
+  },
+  {
+   "id": "hole2-mark",
+   "layer": "본체",
+   "type": "circle",
+   "c": {
+    "x": 80,
+    "y": 25
+   },
+   "r": 1.5
+  },
+  {
+   "id": "t-body",
+   "layer": "설명",
+   "type": "text",
+   "p": {
+    "x": 50,
+    "y": 23
+   },
+   "text": "본체 (고정)",
+   "size": 4,
+   "align": "center"
+  },
+  {
+   "id": "shaft1",
+   "layer": "샤프트",
+   "type": "rect",
+   "a": {
+    "x": 130,
+    "y": -13
+   },
+   "b": {
+    "x": 135,
+    "y": 63
+   },
+   "elevation": 15,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 130,
+     "y": -13
+    },
+    "b": {
+     "x": 130,
+     "y": 63
+    }
+   }
+  },
+  {
+   "id": "shaft1-half",
+   "layer": "샤프트",
+   "type": "rect",
+   "a": {
+    "x": 125,
+    "y": -13
+   },
+   "b": {
+    "x": 130,
+    "y": 63
+   }
+  },
+  {
+   "id": "shaft1-mark",
+   "layer": "샤프트",
+   "type": "circle",
+   "c": {
+    "x": 130,
+    "y": 25
+   },
+   "r": 1.5
+  },
+  {
+   "id": "shaft1-seat1",
+   "layer": "샤프트",
+   "type": "circle",
+   "c": {
+    "x": 130,
+    "y": -6
+   },
+   "r": 1.5
+  },
+  {
+   "id": "shaft1-seat2",
+   "layer": "샤프트",
+   "type": "circle",
+   "c": {
+    "x": 130,
+    "y": 56
+   },
+   "r": 1.5
+  },
+  {
+   "id": "t-shaft1",
+   "layer": "설명",
+   "type": "text",
+   "p": {
+    "x": 130,
+    "y": -24
+   },
+   "text": "샤프트1  @-110,0",
+   "size": 4,
+   "align": "center"
+  },
+  {
+   "id": "shaft2",
+   "layer": "샤프트",
+   "type": "rect",
+   "a": {
+    "x": 180,
+    "y": -13
+   },
+   "b": {
+    "x": 185,
+    "y": 63
+   },
+   "elevation": 15,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 180,
+     "y": -13
+    },
+    "b": {
+     "x": 180,
+     "y": 63
+    }
+   }
+  },
+  {
+   "id": "shaft2-half",
+   "layer": "샤프트",
+   "type": "rect",
+   "a": {
+    "x": 175,
+    "y": -13
+   },
+   "b": {
+    "x": 180,
+    "y": 63
+   }
+  },
+  {
+   "id": "shaft2-mark",
+   "layer": "샤프트",
+   "type": "circle",
+   "c": {
+    "x": 180,
+    "y": 25
+   },
+   "r": 1.5
+  },
+  {
+   "id": "shaft2-seat1",
+   "layer": "샤프트",
+   "type": "circle",
+   "c": {
+    "x": 180,
+    "y": -6
+   },
+   "r": 1.5
+  },
+  {
+   "id": "shaft2-seat2",
+   "layer": "샤프트",
+   "type": "circle",
+   "c": {
+    "x": 180,
+    "y": 56
+   },
+   "r": 1.5
+  },
+  {
+   "id": "t-shaft2",
+   "layer": "설명",
+   "type": "text",
+   "p": {
+    "x": 180,
+    "y": -24
+   },
+   "text": "샤프트2  @-100,0",
+   "size": 4,
+   "align": "center"
+  },
+  {
+   "id": "wheel1",
+   "layer": "바퀴",
+   "type": "rect",
+   "a": {
+    "x": 25.2,
+    "y": -65
+   },
+   "b": {
+    "x": 35,
+    "y": -55
+   },
+   "elevation": 15,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 20,
+     "y": -65
+    },
+    "b": {
+     "x": 20,
+     "y": -55
+    }
+   }
+  },
+  {
+   "id": "wheel1-half",
+   "layer": "바퀴",
+   "type": "rect",
+   "a": {
+    "x": 5,
+    "y": -65
+   },
+   "b": {
+    "x": 14.8,
+    "y": -55
+   }
+  },
+  {
+   "id": "wheel1-mark",
+   "layer": "바퀴",
+   "type": "circle",
+   "c": {
+    "x": 20,
+    "y": -60
+   },
+   "r": 1.5
+  },
+  {
+   "id": "t-wheel1",
+   "layer": "설명",
+   "type": "text",
+   "p": {
+    "x": 20,
+    "y": -74
+   },
+   "text": "바퀴1  @0,54",
+   "size": 4,
+   "align": "center"
+  },
+  {
+   "id": "wheel2",
+   "layer": "바퀴",
+   "type": "rect",
+   "a": {
+    "x": 85.2,
+    "y": -65
+   },
+   "b": {
+    "x": 95,
+    "y": -55
+   },
+   "elevation": 15,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 80,
+     "y": -65
+    },
+    "b": {
+     "x": 80,
+     "y": -55
+    }
+   }
+  },
+  {
+   "id": "wheel2-half",
+   "layer": "바퀴",
+   "type": "rect",
+   "a": {
+    "x": 65,
+    "y": -65
+   },
+   "b": {
+    "x": 74.8,
+    "y": -55
+   }
+  },
+  {
+   "id": "wheel2-mark",
+   "layer": "바퀴",
+   "type": "circle",
+   "c": {
+    "x": 80,
+    "y": -60
+   },
+   "r": 1.5
+  },
+  {
+   "id": "t-wheel2",
+   "layer": "설명",
+   "type": "text",
+   "p": {
+    "x": 80,
+    "y": -74
+   },
+   "text": "바퀴2  @0,54",
+   "size": 4,
+   "align": "center"
+  },
+  {
+   "id": "wheel3",
+   "layer": "바퀴",
+   "type": "rect",
+   "a": {
+    "x": 25.2,
+    "y": 105
+   },
+   "b": {
+    "x": 35,
+    "y": 115
+   },
+   "elevation": 15,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 20,
+     "y": 105
+    },
+    "b": {
+     "x": 20,
+     "y": 115
+    }
+   }
+  },
+  {
+   "id": "wheel3-half",
+   "layer": "바퀴",
+   "type": "rect",
+   "a": {
+    "x": 5,
+    "y": 105
+   },
+   "b": {
+    "x": 14.8,
+    "y": 115
+   }
+  },
+  {
+   "id": "wheel3-mark",
+   "layer": "바퀴",
+   "type": "circle",
+   "c": {
+    "x": 20,
+    "y": 110
+   },
+   "r": 1.5
+  },
+  {
+   "id": "t-wheel3",
+   "layer": "설명",
+   "type": "text",
+   "p": {
+    "x": 20,
+    "y": 120
+   },
+   "text": "바퀴3  @0,-54",
+   "size": 4,
+   "align": "center"
+  },
+  {
+   "id": "wheel4",
+   "layer": "바퀴",
+   "type": "rect",
+   "a": {
+    "x": 85.2,
+    "y": 105
+   },
+   "b": {
+    "x": 95,
+    "y": 115
+   },
+   "elevation": 15,
+   "revolve": 360,
+   "axis": {
+    "a": {
+     "x": 80,
+     "y": 105
+    },
+    "b": {
+     "x": 80,
+     "y": 115
+    }
+   }
+  },
+  {
+   "id": "wheel4-half",
+   "layer": "바퀴",
+   "type": "rect",
+   "a": {
+    "x": 65,
+    "y": 105
+   },
+   "b": {
+    "x": 74.8,
+    "y": 115
+   }
+  },
+  {
+   "id": "wheel4-mark",
+   "layer": "바퀴",
+   "type": "circle",
+   "c": {
+    "x": 80,
+    "y": 110
+   },
+   "r": 1.5
+  },
+  {
+   "id": "t-wheel4",
+   "layer": "설명",
+   "type": "text",
+   "p": {
+    "x": 80,
+    "y": 120
+   },
+   "text": "바퀴4  @0,-54",
+   "size": 4,
+   "align": "center"
+  }
+ ],
+ "dimStyle": {
+  "textSize": 3.5,
+  "arrowSize": 2.5,
+  "precision": 1,
+  "tolPrecision": 3
+ },
+ "layers": [
+  {
+   "name": "0",
+   "color": "#ffffff",
+   "linetype": "continuous",
+   "visible": true
+  },
+  {
+   "name": "본체",
+   "color": "#c0c0c0",
+   "linetype": "continuous",
+   "visible": true
+  },
+  {
+   "name": "샤프트",
+   "color": "#ffff00",
+   "linetype": "continuous",
+   "visible": true
+  },
+  {
+   "name": "바퀴",
+   "color": "#00ffff",
+   "linetype": "continuous",
+   "visible": true
+  },
+  {
+   "name": "설명",
+   "color": "#00ff00",
+   "linetype": "continuous",
+   "visible": true
+  }
+ ],
+ "currentLayer": "0",
+ "ltScale": 1
+}
